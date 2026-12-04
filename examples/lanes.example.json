@@ -1,0 +1,14 @@
+{
+  "docs": {
+    "reviewers": 1,
+    "receipts": false
+  },
+  "code": {
+    "reviewers": 1,
+    "receipts": true
+  },
+  "infra": {
+    "reviewers": 2,
+    "receipts": true
+  }
+}

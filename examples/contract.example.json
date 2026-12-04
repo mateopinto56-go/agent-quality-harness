@@ -1,0 +1,13 @@
+{
+  "task": "task-001",
+  "lane": "code",
+  "executor": "worker-a",
+  "objective": "Add input validation",
+  "allowed": [
+    "src/*",
+    "tests/*"
+  ],
+  "criteria": [
+    "python3 -m unittest discover -s tests"
+  ]
+}

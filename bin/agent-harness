@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""agent-harness: contract, scope audit, receipts, independent review and a per-lane gate.
+
+  agent-harness validate CONTRACT.json
+  agent-harness scope   CONTRACT.json --base REF     files changed outside the allowed globs
+  agent-harness receipt CONTRACT.json                run every criterion, store exit code + output hash at HEAD
+  agent-harness review  CONTRACT.json --reviewer NAME --verdict approve|reject [--note TEXT]
+  agent-harness gate    CONTRACT.json --base REF [--lanes LANES.json]    exit 0 only if everything holds
+Run from the repository (or pass --repo).
+"""
+import argparse, json, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+from harness import core
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["validate", "scope", "receipt", "review", "gate"])
+    ap.add_argument("contract")
+    ap.add_argument("--repo", default=".")
+    ap.add_argument("--base", default="HEAD~1")
+    ap.add_argument("--reviewer"); ap.add_argument("--verdict"); ap.add_argument("--note", default="")
+    ap.add_argument("--lanes")
+    a = ap.parse_args()
+    c = core.load_json(a.contract)
+    errs = core.validate_contract(c)
+    if errs:
+        print("\n".join(errs)); return 1
+    if a.cmd == "validate":
+        print("contract ok"); return 0
+    if a.cmd == "scope":
+        out = core.audit_scope(a.repo, c, a.base)
+        print("\n".join(out) if out else "in scope"); return 1 if out else 0
+    if a.cmd == "receipt":
+        rs = core.make_receipts(a.repo, c)
+        for r in rs: print(("PASS " if r["exit"] == 0 else "FAIL ") + r["command"])
+        return 0 if all(r["exit"] == 0 for r in rs) else 1
+    if a.cmd == "review":
+        core.add_verdict(a.repo, c, a.reviewer, a.verdict, a.note); print("recorded"); return 0
+    lanes = core.load_json(a.lanes) if a.lanes else None
+    problems = core.gate(a.repo, c, a.base, lanes)
+    print("\n".join(problems) if problems else "gate passed")
+    return 1 if problems else 0
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except ValueError as e:
+        print(f"error: {e}"); sys.exit(2)

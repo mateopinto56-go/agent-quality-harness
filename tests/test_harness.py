@@ -1,0 +1,84 @@
+import json, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+BIN = Path(__file__).resolve().parent.parent / "bin" / "agent-harness"
+
+def sh(*a, cwd=None):
+    return subprocess.run(list(map(str, a)), cwd=cwd, capture_output=True, text=True)
+
+class Harness(unittest.TestCase):
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp())
+        self.git("init", "-q", "-b", "main")
+        (self.repo / "src").mkdir(); (self.repo / "src" / "a.py").write_text("x = 1\n")
+        self.git("add", "-A"); self.git("commit", "-qm", "base")
+        self.contract = self.repo / "contract.json"
+        self.contract.write_text(json.dumps({"task": "t1", "lane": "code", "executor": "worker-a",
+                                             "allowed": ["src/*", "contract.json"], "criteria": ["true"]}))
+        (self.repo / "src" / "a.py").write_text("x = 2\n")
+        self.git("commit", "-qam", "change")
+
+    def git(self, *a):
+        return sh("git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a, cwd=self.repo)
+
+    def h(self, *a):
+        return sh(sys.executable, BIN, *a, self.contract, "--repo", self.repo, "--base", "HEAD~1")
+
+    def cli(self, cmd, *extra):
+        return sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", "HEAD~1", *extra)
+
+    def test_validate_rejects_incomplete(self):
+        bad = self.repo / "bad.json"; bad.write_text("{}")
+        self.assertEqual(sh(sys.executable, BIN, "validate", bad).returncode, 1)
+
+    def test_scope_detects_outside_file(self):
+        (self.repo / "other.txt").write_text("x")
+        r = self.cli("scope")
+        self.assertEqual(r.returncode, 1); self.assertIn("other.txt", r.stdout)
+
+    def test_scope_detects_staged_file(self):
+        (self.repo / "staged.txt").write_text("x"); self.git("add", "staged.txt")
+        r = self.cli("scope")
+        self.assertEqual(r.returncode, 1); self.assertIn("staged.txt", r.stdout)
+
+    def test_scope_detects_untracked_file_in_gate(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        (self.repo / "sneaky.txt").write_text("x")
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1); self.assertIn("out of scope: sneaky.txt", r.stdout)
+
+    def test_uncommitted_change_invalidates_receipt_and_review(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(self.cli("gate").returncode, 0)
+        (self.repo / "src" / "a.py").write_text("x = 99\n")  # edited, not committed
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1); self.assertIn("stale receipt", r.stdout)
+
+    def test_gate_needs_receipt_and_review(self):
+        self.assertEqual(self.cli("gate").returncode, 1)
+        self.assertEqual(self.cli("receipt").returncode, 0)
+        self.assertEqual(self.cli("gate").returncode, 1)  # still no reviewer
+        self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 0)
+        self.assertEqual(self.cli("gate").returncode, 0)
+
+    def test_executor_cannot_review_itself(self):
+        self.assertEqual(self.cli("review", "--reviewer", "worker-a", "--verdict", "approve").returncode, 2)
+
+    def test_new_commit_invalidates_receipts_and_reviews(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        (self.repo / "src" / "a.py").write_text("x = 3\n"); self.git("commit", "-qam", "more")
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1); self.assertIn("stale receipt", r.stdout)
+
+    def test_reject_blocks(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "reject")
+        self.assertIn("rejected", self.cli("gate").stdout)
+
+    def test_failed_criterion_blocks(self):
+        c = json.loads(self.contract.read_text()); c["criteria"] = ["false"]; self.contract.write_text(json.dumps(c))
+        self.assertEqual(self.cli("receipt").returncode, 1)
+        self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertIn("criterion failed", self.cli("gate").stdout)
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,101 @@
+"""Quality harness for automated coding workers: contract -> scope audit -> receipts -> independent review -> gate."""
+import fnmatch, hashlib, json, subprocess, time
+from pathlib import Path
+
+REQUIRED = ["task", "lane", "executor", "allowed", "criteria"]
+DEFAULT_LANES = {
+    "docs": {"reviewers": 1, "receipts": False},
+    "code": {"reviewers": 1, "receipts": True},
+    "infra": {"reviewers": 2, "receipts": True},
+}
+
+def load_json(path):
+    return json.loads(Path(path).read_text())
+
+def state_dir(repo):
+    d = Path(repo) / ".harness"
+    d.mkdir(exist_ok=True)
+    return d
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+def worktree_state(repo):
+    """Fingerprint of uncommitted work (tracked diff, staged changes and untracked file contents), ignoring .harness/."""
+    h = hashlib.sha256()
+    h.update(git(repo, "diff", "HEAD", "--", ".", ":(exclude).harness").encode())
+    for f in sorted(git(repo, "ls-files", "--others", "--exclude-standard", "--", ".", ":(exclude).harness").splitlines()):
+        h.update(f.encode())
+        try: h.update((Path(repo) / f).read_bytes())
+        except OSError: pass
+    return h.hexdigest()
+
+def validate_contract(c):
+    errors = [f"missing field: {k}" for k in REQUIRED if k not in c]
+    if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"]):
+        errors.append("criteria must be a non-empty list of shell commands")
+    if "allowed" in c and not (isinstance(c["allowed"], list) and c["allowed"]):
+        errors.append("allowed must be a non-empty list of glob patterns")
+    return errors
+
+def audit_scope(repo, contract, base):
+    """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
+    changed = set(git(repo, "diff", "--name-only", base, "HEAD").splitlines())
+    changed |= set(git(repo, "diff", "--name-only").splitlines())
+    changed |= set(git(repo, "diff", "--name-only", "--cached").splitlines())
+    changed |= set(git(repo, "ls-files", "--others", "--exclude-standard").splitlines())
+    changed = {f for f in changed if not f.startswith(".harness/")}
+    return sorted(f for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))
+
+def make_receipts(repo, contract):
+    head = git(repo, "rev-parse", "HEAD")
+    state = worktree_state(repo)
+    receipts = []
+    for cmd in contract["criteria"]:
+        p = subprocess.run(cmd, shell=True, cwd=repo, capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        receipts.append({"command": cmd, "exit": p.returncode, "output_sha256": hashlib.sha256(out.encode()).hexdigest(),
+                         "head": head, "state": state, "time": time.time()})
+    path = state_dir(repo) / f"{contract['task']}.receipts.json"
+    path.write_text(json.dumps(receipts, indent=2))
+    return receipts
+
+def add_verdict(repo, contract, reviewer, verdict, note=""):
+    if reviewer == contract["executor"]:
+        raise ValueError("the executor cannot review its own work")
+    if verdict not in ("approve", "reject"):
+        raise ValueError("verdict must be approve or reject")
+    path = state_dir(repo) / f"{contract['task']}.verdicts.json"
+    items = json.loads(path.read_text()) if path.exists() else []
+    items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": git(repo, "rev-parse", "HEAD"), "state": worktree_state(repo), "time": time.time()})
+    path.write_text(json.dumps(items, indent=2))
+
+def gate(repo, contract, base, lanes=None):
+    """Return a list of reasons the work cannot pass. Empty list means it passes."""
+    lanes = lanes or DEFAULT_LANES
+    problems = []
+    lane = lanes.get(contract["lane"])
+    if lane is None:
+        return [f"unknown lane: {contract['lane']}"]
+    head = git(repo, "rev-parse", "HEAD")
+    state = worktree_state(repo)
+    problems += [f"out of scope: {f}" for f in audit_scope(repo, contract, base)]
+    d = state_dir(repo)
+    if lane["receipts"]:
+        rp = d / f"{contract['task']}.receipts.json"
+        receipts = json.loads(rp.read_text()) if rp.exists() else []
+        by_cmd = {r["command"]: r for r in receipts}
+        for cmd in contract["criteria"]:
+            r = by_cmd.get(cmd)
+            if r is None: problems.append(f"no receipt: {cmd}")
+            elif r["head"] != head or r.get("state") != state: problems.append(f"stale receipt (code changed, committed or not): {cmd}")
+            elif r["exit"] != 0: problems.append(f"criterion failed (exit {r['exit']}): {cmd}")
+    vp = d / f"{contract['task']}.verdicts.json"
+    verdicts = [v for v in (json.loads(vp.read_text()) if vp.exists() else []) if v["head"] == head and v.get("state") == state]
+    latest = {}
+    for v in verdicts: latest[v["reviewer"]] = v["verdict"]
+    if "reject" in latest.values(): problems.append("a reviewer rejected this version")
+    approvals = sum(1 for v in latest.values() if v == "approve")
+    if approvals < lane["reviewers"]:
+        problems.append(f"needs {lane['reviewers']} independent approval(s) at this version, has {approvals}")
+    return problems
