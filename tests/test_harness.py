@@ -38,7 +38,7 @@ class Harness(unittest.TestCase):
 
     def test_receipt_survives_non_utf8_criterion_output_and_diff(self):
         c = json.loads(self.contract.read_text()); c["criteria"] = ["printf '\\351'"]; self.contract.write_text(json.dumps(c))
-        (self.repo / "src" / "latin.txt").write_bytes(b"caf\xe9\n")
+        (self.repo / "src" / "a.py").write_bytes(b"x = 'caf\xe9'\n")
         r = self.cli("receipt")
         self.assertEqual(r.returncode, 0, r.stdout); self.assertNotIn("codec", r.stdout)
 
