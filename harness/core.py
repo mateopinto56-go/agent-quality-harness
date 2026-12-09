@@ -40,9 +40,9 @@ def validate_contract(c):
 
 def audit_scope(repo, contract, base):
     """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
-    changed = set(git(repo, "diff", "--name-only", base, "HEAD").splitlines())
-    changed |= set(git(repo, "diff", "--name-only").splitlines())
-    changed |= set(git(repo, "diff", "--name-only", "--cached").splitlines())
+    changed = set(git(repo, "diff", "--no-renames", "--name-only", base, "HEAD").splitlines())
+    changed |= set(git(repo, "diff", "--no-renames", "--name-only").splitlines())
+    changed |= set(git(repo, "diff", "--no-renames", "--name-only", "--cached").splitlines())
     changed |= set(git(repo, "ls-files", "--others", "--exclude-standard").splitlines())
     changed = {f for f in changed if not f.startswith(".harness/")}
     return sorted(f for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))
