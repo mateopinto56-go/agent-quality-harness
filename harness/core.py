@@ -31,6 +31,8 @@ def worktree_state(repo):
     return h.hexdigest()
 
 def validate_contract(c):
+    if not isinstance(c, dict):
+        return ["contract must be a JSON object with fields: " + ", ".join(REQUIRED)]
     errors = [f"missing field: {k}" for k in REQUIRED if k not in c]
     if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"]):
         errors.append("criteria must be a non-empty list of shell commands")
