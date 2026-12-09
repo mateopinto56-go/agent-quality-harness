@@ -36,6 +36,12 @@ class Harness(unittest.TestCase):
         r = self.cli("scope")
         self.assertEqual(r.returncode, 1); self.assertIn("other.txt", r.stdout)
 
+    def test_receipt_survives_non_utf8_criterion_output_and_diff(self):
+        c = json.loads(self.contract.read_text()); c["criteria"] = ["printf '\\351'"]; self.contract.write_text(json.dumps(c))
+        (self.repo / "src" / "a.py").write_bytes(b"x = 'caf\xe9'\n")
+        r = self.cli("receipt")
+        self.assertEqual(r.returncode, 0, r.stdout); self.assertNotIn("codec", r.stdout)
+
     def test_scope_detects_staged_file(self):
         (self.repo / "staged.txt").write_text("x"); self.git("add", "staged.txt")
         r = self.cli("scope")
