@@ -36,6 +36,12 @@ class Harness(unittest.TestCase):
         r = self.cli("scope")
         self.assertEqual(r.returncode, 1); self.assertIn("other.txt", r.stdout)
 
+    def test_scope_flags_file_renamed_out_of_scope_into_allowed_dir(self):
+        (self.repo / "other.txt").write_text("keep me\n"); self.git("add", "other.txt"); self.git("commit", "-qm", "add other")
+        self.git("mv", "other.txt", "src/other.txt"); self.git("commit", "-qm", "move other into src")
+        r = self.cli("scope")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("other.txt", r.stdout.splitlines())
+
     def test_scope_detects_staged_file(self):
         (self.repo / "staged.txt").write_text("x"); self.git("add", "staged.txt")
         r = self.cli("scope")
