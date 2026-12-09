@@ -36,6 +36,11 @@ class Harness(unittest.TestCase):
         r = self.cli("scope")
         self.assertEqual(r.returncode, 1); self.assertIn("other.txt", r.stdout)
 
+    def test_scope_accepts_non_ascii_filename_inside_allowed_glob(self):
+        (self.repo / "src" / "caf\u00e9.py").write_text("x")
+        r = self.cli("scope")
+        self.assertEqual(r.returncode, 0, r.stdout); self.assertEqual(r.stdout.strip(), "in scope")
+
     def test_scope_detects_staged_file(self):
         (self.repo / "staged.txt").write_text("x"); self.git("add", "staged.txt")
         r = self.cli("scope")
