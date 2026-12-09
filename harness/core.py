@@ -18,7 +18,7 @@ def state_dir(repo):
     return d
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 def worktree_state(repo):
     """Fingerprint of uncommitted work (tracked diff, staged changes and untracked file contents), ignoring .harness/."""
