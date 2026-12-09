@@ -80,5 +80,17 @@ class Harness(unittest.TestCase):
         self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertIn("criterion failed", self.cli("gate").stdout)
 
+    def test_validate_rejects_non_object_contract(self):
+        bad = self.repo / "null.json"; bad.write_text("null")
+        r = sh(sys.executable, BIN, "validate", bad)
+        self.assertEqual(r.returncode, 1, f"expected exit 1, got {r.returncode}; stderr:\n{r.stderr}")
+        self.assertNotIn("Traceback", r.stderr, "validate must reject, not traceback, on a non-object contract")
+
+    def test_gate_rejects_non_object_contract(self):
+        bad = self.repo / "list.json"; bad.write_text("[1, 2, 3]")
+        r = sh(sys.executable, BIN, "gate", bad, "--repo", self.repo, "--base", "HEAD~1")
+        self.assertEqual(r.returncode, 1, f"expected exit 1, got {r.returncode}; stderr:\n{r.stderr}")
+        self.assertNotIn("Traceback", r.stderr, "gate must reject, not traceback, on a non-object contract")
+
 if __name__ == "__main__":
     unittest.main()
