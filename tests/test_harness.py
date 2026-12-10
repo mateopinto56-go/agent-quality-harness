@@ -80,5 +80,13 @@ class Harness(unittest.TestCase):
         self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertIn("criterion failed", self.cli("gate").stdout)
 
+    def test_receipt_state_reflects_post_criteria_worktree(self):
+        # A criterion that modifies an allowed file must not make the receipt stale.
+        c = json.loads(self.contract.read_text()); c["criteria"] = ['echo "x" >> src/a.py']
+        self.contract.write_text(json.dumps(c))
+        self.assertEqual(self.cli("receipt").returncode, 0)
+        self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 0)
+        self.assertEqual(self.cli("gate").returncode, 0)
+
 if __name__ == "__main__":
     unittest.main()
