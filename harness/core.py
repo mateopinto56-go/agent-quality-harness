@@ -14,6 +14,8 @@ def load_json(path):
 
 def state_dir(repo):
     d = Path(repo) / ".harness"
+    if d.exists() and not d.is_dir():
+        raise ValueError(".harness must be a directory, but a file with that name exists")
     d.mkdir(exist_ok=True)
     return d
 
