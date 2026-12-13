@@ -190,5 +190,19 @@ class Harness(unittest.TestCase):
         self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertEqual(self.cli("gate", "--lanes", example).returncode, 0)
 
+    def test_missing_files_and_non_git_repo_are_clean_errors(self):
+        plain = Path(tempfile.mkdtemp())  # a temporary directory, not inside any git repository
+        runs = {
+            "missing contract": sh(sys.executable, BIN, "validate", plain / "nope.json"),
+            "missing lanes": self.cli("gate", "--lanes", plain / "nolanes.json"),
+        }
+        for cmd, extra in (("scope", ()), ("receipt", ()), ("gate", ()), ("review", ("--reviewer", "rev-b", "--verdict", "approve"))):
+            runs[cmd] = sh(sys.executable, BIN, cmd, self.contract, "--repo", plain, "--base", "HEAD~1", *extra)
+        for name, r in runs.items():
+            self.assertEqual(r.returncode, 2, f"{name}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr, name)
+            self.assertTrue(r.stdout.startswith("error:"), f"{name}: {r.stdout}")
+        self.assertFalse((plain / ".harness").exists())
+
 if __name__ == "__main__":
     unittest.main()
