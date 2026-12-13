@@ -153,5 +153,13 @@ class Harness(unittest.TestCase):
         example = Path(__file__).resolve().parent.parent / "examples" / "contract.example.json"
         self.assertEqual(sh(sys.executable, BIN, "validate", example).returncode, 0)
 
+    def test_validate_rejects_task_names_unsafe_as_file_names(self):
+        c = json.loads(self.contract.read_text())
+        for task, code in (("../escaped", 1), ("feature/login", 1), (".hidden", 1), ("task-001", 0), ("t1", 0)):
+            c["task"] = task; self.contract.write_text(json.dumps(c))
+            r = sh(sys.executable, BIN, "validate", self.contract)
+            self.assertEqual(r.returncode, code, f"{task}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+
 if __name__ == "__main__":
     unittest.main()
