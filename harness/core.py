@@ -1,5 +1,5 @@
 """Quality harness for automated coding workers: contract -> scope audit -> receipts -> independent review -> gate."""
-import fnmatch, hashlib, json, subprocess, time
+import fnmatch, hashlib, json, re, subprocess, time
 from pathlib import Path
 
 REQUIRED = ["task", "lane", "executor", "allowed", "criteria"]
@@ -10,7 +10,10 @@ DEFAULT_LANES = {
 }
 
 def load_json(path):
-    return json.loads(Path(path).read_text())
+    try:
+        return json.loads(Path(path).read_text())
+    except OSError:
+        raise ValueError(f"cannot read {path}") from None
 
 def state_dir(repo):
     d = Path(repo) / ".harness"
@@ -20,7 +23,10 @@ def state_dir(repo):
     return d
 
 def git(repo, *args):
-    return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=True).stdout.strip()
+    try:
+        return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=True).stdout.strip()
+    except subprocess.CalledProcessError:
+        raise ValueError(f"not a git repository (or unknown --base): {repo}") from None
 
 def worktree_state(repo):
     """Fingerprint of uncommitted work (tracked diff, staged changes and untracked file contents), ignoring .harness/."""
@@ -35,12 +41,29 @@ def worktree_state(repo):
 def validate_contract(c):
     if not isinstance(c, dict):
         return ["contract must be a JSON object with fields: " + ", ".join(REQUIRED)]
+    nonempty = lambda v: isinstance(v, str) and v.strip() != ""
     errors = [f"missing field: {k}" for k in REQUIRED if k not in c]
-    if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"]):
-        errors.append("criteria must be a non-empty list of shell commands")
-    if "allowed" in c and not (isinstance(c["allowed"], list) and c["allowed"]):
-        errors.append("allowed must be a non-empty list of glob patterns")
+    errors += [f"{k} must be a non-empty string" for k in ("task", "lane", "executor") if k in c and not nonempty(c[k])]
+    if nonempty(c.get("task")) and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", c["task"]):
+        errors.append("task may only use letters, digits, '.', '_' and '-', and must start with a letter or digit (it names files in .harness/)")
+    if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"] and all(map(nonempty, c["criteria"]))):
+        errors.append("criteria must be a non-empty list of shell commands (non-empty strings)")
+    if "allowed" in c and not (isinstance(c["allowed"], list) and c["allowed"] and all(map(nonempty, c["allowed"]))):
+        errors.append("allowed must be a non-empty list of glob patterns (non-empty strings)")
     return errors
+
+def validate_lanes(lanes):
+    """Raise ValueError unless lanes maps each lane name to {"reviewers": int >= 1, "receipts": bool}."""
+    if not (isinstance(lanes, dict) and lanes):
+        raise ValueError("lanes file must be a non-empty JSON object of lane name -> settings")
+    for name, lane in lanes.items():
+        if not isinstance(lane, dict):
+            raise ValueError(f"lane {name}: settings must be an object with reviewers and receipts")
+        r = lane.get("reviewers")
+        if not (isinstance(r, int) and not isinstance(r, bool) and r >= 1):
+            raise ValueError(f"lane {name}: reviewers must be an integer of at least 1")
+        if not isinstance(lane.get("receipts"), bool):
+            raise ValueError(f"lane {name}: receipts must be true or false")
 
 def audit_scope(repo, contract, base):
     """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
@@ -64,18 +87,22 @@ def make_receipts(repo, contract):
     return receipts
 
 def add_verdict(repo, contract, reviewer, verdict, note=""):
+    if not (isinstance(reviewer, str) and reviewer.strip()):
+        raise ValueError("a reviewer name is required")
     if reviewer == contract["executor"]:
         raise ValueError("the executor cannot review its own work")
     if verdict not in ("approve", "reject"):
         raise ValueError("verdict must be approve or reject")
+    head, state = git(repo, "rev-parse", "HEAD"), worktree_state(repo)  # fail on a non-git --repo before creating .harness/
     path = state_dir(repo) / f"{contract['task']}.verdicts.json"
     items = json.loads(path.read_text()) if path.exists() else []
-    items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": git(repo, "rev-parse", "HEAD"), "state": worktree_state(repo), "time": time.time()})
+    items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state, "time": time.time()})
     path.write_text(json.dumps(items, indent=2))
 
 def gate(repo, contract, base, lanes=None):
     """Return a list of reasons the work cannot pass. Empty list means it passes."""
-    lanes = lanes or DEFAULT_LANES
+    if lanes is None: lanes = DEFAULT_LANES
+    else: validate_lanes(lanes)
     problems = []
     lane = lanes.get(contract["lane"])
     if lane is None:
@@ -96,7 +123,8 @@ def gate(repo, contract, base, lanes=None):
     vp = d / f"{contract['task']}.verdicts.json"
     verdicts = [v for v in (json.loads(vp.read_text()) if vp.exists() else []) if v["head"] == head and v.get("state") == state]
     latest = {}
-    for v in verdicts: latest[v["reviewer"]] = v["verdict"]
+    for v in verdicts:
+        if str(v.get("reviewer") or "").strip(): latest[v["reviewer"]] = v["verdict"]
     if "reject" in latest.values(): problems.append("a reviewer rejected this version")
     approvals = sum(1 for v in latest.values() if v == "approve")
     if approvals < lane["reviewers"]:

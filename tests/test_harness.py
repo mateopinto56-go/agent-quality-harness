@@ -134,5 +134,75 @@ class Harness(unittest.TestCase):
         self.assertEqual(r.returncode, 1, f"expected exit 1, got {r.returncode}; stderr:\n{r.stderr}")
         self.assertNotIn("Traceback", r.stderr, "gate must reject, not traceback, on a non-object contract")
 
+    def test_validate_rejects_wrong_types_and_empty_values(self):
+        cases = {
+            "types.json": {"task": 5, "lane": None, "executor": ["x"], "allowed": [5, None], "criteria": [1, {"a": 1}]},
+            "empty.json": {"task": "", "lane": "", "executor": "", "allowed": [""], "criteria": [""]},
+        }
+        for name, contract in cases.items():
+            bad = self.repo / name; bad.write_text(json.dumps(contract))
+            r = sh(sys.executable, BIN, "validate", bad)
+            self.assertEqual(r.returncode, 1, f"{name}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+            for field in ("task", "lane", "executor", "allowed", "criteria"):
+                self.assertIn(field, r.stdout, f"{name} should name {field}")
+        five = self.repo / "five.json"; five.write_text("5")
+        r = sh(sys.executable, BIN, "validate", five)
+        self.assertEqual(r.returncode, 1); self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("must be a JSON object", r.stdout)
+        example = Path(__file__).resolve().parent.parent / "examples" / "contract.example.json"
+        self.assertEqual(sh(sys.executable, BIN, "validate", example).returncode, 0)
+
+    def test_validate_rejects_task_names_unsafe_as_file_names(self):
+        c = json.loads(self.contract.read_text())
+        for task, code in (("../escaped", 1), ("feature/login", 1), (".hidden", 1), ("task-001", 0), ("t1", 0)):
+            c["task"] = task; self.contract.write_text(json.dumps(c))
+            r = sh(sys.executable, BIN, "validate", self.contract)
+            self.assertEqual(r.returncode, code, f"{task}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+
+    def test_review_requires_a_named_reviewer(self):
+        for extra in ((), ("--reviewer", ""), ("--reviewer", "  ")):
+            r = self.cli("review", "--verdict", "approve", *extra)
+            self.assertEqual(r.returncode, 2, f"{extra}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertFalse((self.repo / ".harness" / "t1.verdicts.json").exists())
+        self.assertEqual(self.cli("review", "--reviewer", "rev-b").returncode, 2)  # no --verdict
+
+    def test_gate_ignores_stored_verdict_without_reviewer(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        vp = self.repo / ".harness" / "t1.verdicts.json"
+        items = json.loads(vp.read_text()); items[0]["reviewer"] = None; vp.write_text(json.dumps(items))
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("has 0", r.stdout)
+
+    def test_gate_rejects_malformed_lanes_file(self):
+        bad = [{"code": {}}, {"code": {"receipts": False}}, {"code": {"reviewers": "1", "receipts": False}},
+               {"code": {"reviewers": 0, "receipts": False}}, {}, [], {"code": 5}]
+        lanes = Path(tempfile.mkdtemp()) / "lanes.json"  # outside the repo, so it is not an out-of-scope file
+        for content in bad:
+            lanes.write_text(json.dumps(content))
+            r = self.cli("gate", "--lanes", lanes)
+            self.assertEqual(r.returncode, 2, f"{content}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertTrue(r.stdout.startswith("error:"), r.stdout)
+        example = Path(__file__).resolve().parent.parent / "examples" / "lanes.example.json"
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(self.cli("gate", "--lanes", example).returncode, 0)
+
+    def test_missing_files_and_non_git_repo_are_clean_errors(self):
+        plain = Path(tempfile.mkdtemp())  # a temporary directory, not inside any git repository
+        runs = {
+            "missing contract": sh(sys.executable, BIN, "validate", plain / "nope.json"),
+            "missing lanes": self.cli("gate", "--lanes", plain / "nolanes.json"),
+        }
+        for cmd, extra in (("scope", ()), ("receipt", ()), ("gate", ()), ("review", ("--reviewer", "rev-b", "--verdict", "approve"))):
+            runs[cmd] = sh(sys.executable, BIN, cmd, self.contract, "--repo", plain, "--base", "HEAD~1", *extra)
+        for name, r in runs.items():
+            self.assertEqual(r.returncode, 2, f"{name}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr, name)
+            self.assertTrue(r.stdout.startswith("error:"), f"{name}: {r.stdout}")
+        self.assertFalse((plain / ".harness").exists())
+
 if __name__ == "__main__":
     unittest.main()
