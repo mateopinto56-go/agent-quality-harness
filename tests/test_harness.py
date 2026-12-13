@@ -134,5 +134,24 @@ class Harness(unittest.TestCase):
         self.assertEqual(r.returncode, 1, f"expected exit 1, got {r.returncode}; stderr:\n{r.stderr}")
         self.assertNotIn("Traceback", r.stderr, "gate must reject, not traceback, on a non-object contract")
 
+    def test_validate_rejects_wrong_types_and_empty_values(self):
+        cases = {
+            "types.json": {"task": 5, "lane": None, "executor": ["x"], "allowed": [5, None], "criteria": [1, {"a": 1}]},
+            "empty.json": {"task": "", "lane": "", "executor": "", "allowed": [""], "criteria": [""]},
+        }
+        for name, contract in cases.items():
+            bad = self.repo / name; bad.write_text(json.dumps(contract))
+            r = sh(sys.executable, BIN, "validate", bad)
+            self.assertEqual(r.returncode, 1, f"{name}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+            for field in ("task", "lane", "executor", "allowed", "criteria"):
+                self.assertIn(field, r.stdout, f"{name} should name {field}")
+        five = self.repo / "five.json"; five.write_text("5")
+        r = sh(sys.executable, BIN, "validate", five)
+        self.assertEqual(r.returncode, 1); self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("must be a JSON object", r.stdout)
+        example = Path(__file__).resolve().parent.parent / "examples" / "contract.example.json"
+        self.assertEqual(sh(sys.executable, BIN, "validate", example).returncode, 0)
+
 if __name__ == "__main__":
     unittest.main()

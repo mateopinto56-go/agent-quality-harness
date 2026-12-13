@@ -35,11 +35,13 @@ def worktree_state(repo):
 def validate_contract(c):
     if not isinstance(c, dict):
         return ["contract must be a JSON object with fields: " + ", ".join(REQUIRED)]
+    nonempty = lambda v: isinstance(v, str) and v.strip() != ""
     errors = [f"missing field: {k}" for k in REQUIRED if k not in c]
-    if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"]):
-        errors.append("criteria must be a non-empty list of shell commands")
-    if "allowed" in c and not (isinstance(c["allowed"], list) and c["allowed"]):
-        errors.append("allowed must be a non-empty list of glob patterns")
+    errors += [f"{k} must be a non-empty string" for k in ("task", "lane", "executor") if k in c and not nonempty(c[k])]
+    if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"] and all(map(nonempty, c["criteria"]))):
+        errors.append("criteria must be a non-empty list of shell commands (non-empty strings)")
+    if "allowed" in c and not (isinstance(c["allowed"], list) and c["allowed"] and all(map(nonempty, c["allowed"]))):
+        errors.append("allowed must be a non-empty list of glob patterns (non-empty strings)")
     return errors
 
 def audit_scope(repo, contract, base):
