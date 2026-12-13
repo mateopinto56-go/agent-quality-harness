@@ -31,6 +31,8 @@ def worktree_state(repo):
     return h.hexdigest()
 
 def validate_contract(c):
+    if not isinstance(c, dict):
+        return ["contract must be a JSON object with fields: " + ", ".join(REQUIRED)]
     errors = [f"missing field: {k}" for k in REQUIRED if k not in c]
     if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"]):
         errors.append("criteria must be a non-empty list of shell commands")
@@ -40,9 +42,9 @@ def validate_contract(c):
 
 def audit_scope(repo, contract, base):
     """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
-    changed = set(git(repo, "diff", "--name-only", base, "HEAD").splitlines())
-    changed |= set(git(repo, "diff", "--name-only").splitlines())
-    changed |= set(git(repo, "diff", "--name-only", "--cached").splitlines())
+    changed = set(git(repo, "diff", "--no-renames", "--name-only", base, "HEAD").splitlines())
+    changed |= set(git(repo, "diff", "--no-renames", "--name-only").splitlines())
+    changed |= set(git(repo, "diff", "--no-renames", "--name-only", "--cached").splitlines())
     changed |= set(git(repo, "ls-files", "--others", "--exclude-standard").splitlines())
     changed = {f for f in changed if not f.startswith(".harness/")}
     return sorted(f for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))

@@ -41,6 +41,12 @@ class Harness(unittest.TestCase):
         r = self.cli("scope")
         self.assertEqual(r.returncode, 0, r.stdout); self.assertEqual(r.stdout.strip(), "in scope")
 
+    def test_scope_flags_file_renamed_out_of_scope_into_allowed_dir(self):
+        (self.repo / "other.txt").write_text("keep me\n"); self.git("add", "other.txt"); self.git("commit", "-qm", "add other")
+        self.git("mv", "other.txt", "src/other.txt"); self.git("commit", "-qm", "move other into src")
+        r = self.cli("scope")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("other.txt", r.stdout.splitlines())
+
     def test_scope_detects_staged_file(self):
         (self.repo / "staged.txt").write_text("x"); self.git("add", "staged.txt")
         r = self.cli("scope")
@@ -84,6 +90,18 @@ class Harness(unittest.TestCase):
         self.assertEqual(self.cli("receipt").returncode, 1)
         self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertIn("criterion failed", self.cli("gate").stdout)
+
+    def test_validate_rejects_non_object_contract(self):
+        bad = self.repo / "null.json"; bad.write_text("null")
+        r = sh(sys.executable, BIN, "validate", bad)
+        self.assertEqual(r.returncode, 1, f"expected exit 1, got {r.returncode}; stderr:\n{r.stderr}")
+        self.assertNotIn("Traceback", r.stderr, "validate must reject, not traceback, on a non-object contract")
+
+    def test_gate_rejects_non_object_contract(self):
+        bad = self.repo / "list.json"; bad.write_text("[1, 2, 3]")
+        r = sh(sys.executable, BIN, "gate", bad, "--repo", self.repo, "--base", "HEAD~1")
+        self.assertEqual(r.returncode, 1, f"expected exit 1, got {r.returncode}; stderr:\n{r.stderr}")
+        self.assertNotIn("Traceback", r.stderr, "gate must reject, not traceback, on a non-object contract")
 
 if __name__ == "__main__":
     unittest.main()
