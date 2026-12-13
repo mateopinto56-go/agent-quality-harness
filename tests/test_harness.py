@@ -1,4 +1,4 @@
-import json, subprocess, sys, tempfile, unittest
+import hashlib, json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin" / "agent-harness"
@@ -41,6 +41,8 @@ class Harness(unittest.TestCase):
         (self.repo / "src" / "a.py").write_bytes(b"x = 'caf\xe9'\n")
         r = self.cli("receipt")
         self.assertEqual(r.returncode, 0, r.stdout); self.assertNotIn("codec", r.stdout)
+        rec = json.loads((self.repo / ".harness" / "t1.receipts.json").read_text())
+        self.assertEqual(rec[0]["output_sha256"], hashlib.sha256(b"\xe9").hexdigest())
 
     def test_scope_flags_file_renamed_out_of_scope_into_allowed_dir(self):
         (self.repo / "other.txt").write_text("keep me\n"); self.git("add", "other.txt"); self.git("commit", "-qm", "add other")
