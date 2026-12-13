@@ -21,6 +21,8 @@ def main():
     ap.add_argument("--reviewer"); ap.add_argument("--verdict"); ap.add_argument("--note", default="")
     ap.add_argument("--lanes")
     a = ap.parse_args()
+    if a.cmd == "review" and (a.reviewer is None or a.verdict is None):
+        ap.error("review needs --reviewer NAME and --verdict approve|reject")
     c = core.load_json(a.contract)
     errs = core.validate_contract(c)
     if errs:
