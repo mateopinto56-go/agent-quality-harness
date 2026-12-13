@@ -99,6 +99,15 @@ class Harness(unittest.TestCase):
         self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertIn("criterion failed", self.cli("gate").stdout)
 
+    def test_plain_file_named_harness_is_a_clean_error_not_traceback(self):
+        # A regular file named `.harness` collides with the state directory; the
+        # harness must fail cleanly (exit 2) instead of crashing with a traceback.
+        (self.repo / ".harness").write_text("not a directory")
+        for cmd in ("receipt", "gate"):
+            r = self.cli(cmd)
+            self.assertEqual(r.returncode, 2, f"{cmd} should exit 2, got {r.returncode}")
+            self.assertNotIn("Traceback", r.stderr, f"{cmd} printed a traceback")
+
     def test_validate_rejects_non_object_contract(self):
         bad = self.repo / "null.json"; bad.write_text("null")
         r = sh(sys.executable, BIN, "validate", bad)
