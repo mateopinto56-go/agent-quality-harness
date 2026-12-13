@@ -20,19 +20,21 @@ def state_dir(repo):
     return d
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=True).stdout.strip()
 
 def worktree_state(repo):
     """Fingerprint of uncommitted work (tracked diff, staged changes and untracked file contents), ignoring .harness/."""
     h = hashlib.sha256()
-    h.update(git(repo, "diff", "HEAD", "--", ".", ":(exclude).harness").encode())
+    h.update(git(repo, "diff", "HEAD", "--", ".", ":(exclude).harness").encode("utf-8", "surrogateescape"))
     for f in sorted(git(repo, "ls-files", "--others", "--exclude-standard", "--", ".", ":(exclude).harness").splitlines()):
-        h.update(f.encode())
+        h.update(f.encode("utf-8", "surrogateescape"))
         try: h.update((Path(repo) / f).read_bytes())
         except OSError: pass
     return h.hexdigest()
 
 def validate_contract(c):
+    if not isinstance(c, dict):
+        return ["contract must be a JSON object with fields: " + ", ".join(REQUIRED)]
     errors = [f"missing field: {k}" for k in REQUIRED if k not in c]
     if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"]):
         errors.append("criteria must be a non-empty list of shell commands")
@@ -42,9 +44,9 @@ def validate_contract(c):
 
 def audit_scope(repo, contract, base):
     """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
-    changed = set(git(repo, "diff", "--name-only", base, "HEAD").splitlines())
-    changed |= set(git(repo, "diff", "--name-only").splitlines())
-    changed |= set(git(repo, "diff", "--name-only", "--cached").splitlines())
+    changed = set(git(repo, "diff", "--no-renames", "--name-only", base, "HEAD").splitlines())
+    changed |= set(git(repo, "diff", "--no-renames", "--name-only").splitlines())
+    changed |= set(git(repo, "diff", "--no-renames", "--name-only", "--cached").splitlines())
     changed |= set(git(repo, "ls-files", "--others", "--exclude-standard").splitlines())
     changed = {f for f in changed if not f.startswith(".harness/")}
     return sorted(f for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))
@@ -54,9 +56,9 @@ def make_receipts(repo, contract):
     state = worktree_state(repo)
     receipts = []
     for cmd in contract["criteria"]:
-        p = subprocess.run(cmd, shell=True, cwd=repo, capture_output=True, text=True)
+        p = subprocess.run(cmd, shell=True, cwd=repo, capture_output=True)
         out = p.stdout + p.stderr
-        receipts.append({"command": cmd, "exit": p.returncode, "output_sha256": hashlib.sha256(out.encode()).hexdigest(),
+        receipts.append({"command": cmd, "exit": p.returncode, "output_sha256": hashlib.sha256(out).hexdigest(),
                          "head": head, "state": state, "time": time.time()})
     path = state_dir(repo) / f"{contract['task']}.receipts.json"
     path.write_text(json.dumps(receipts, indent=2))
