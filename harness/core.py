@@ -53,13 +53,12 @@ def audit_scope(repo, contract, base):
 
 def make_receipts(repo, contract):
     head = git(repo, "rev-parse", "HEAD")
-    state = worktree_state(repo)
     receipts = []
     for cmd in contract["criteria"]:
         p = subprocess.run(cmd, shell=True, cwd=repo, capture_output=True)
         out = p.stdout + p.stderr
         receipts.append({"command": cmd, "exit": p.returncode, "output_sha256": hashlib.sha256(out).hexdigest(),
-                         "head": head, "state": state, "time": time.time()})
+                         "head": head, "state": worktree_state(repo), "time": time.time()})
     path = state_dir(repo) / f"{contract['task']}.receipts.json"
     path.write_text(json.dumps(receipts, indent=2))
     return receipts
