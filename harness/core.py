@@ -46,6 +46,19 @@ def validate_contract(c):
         errors.append("allowed must be a non-empty list of glob patterns (non-empty strings)")
     return errors
 
+def validate_lanes(lanes):
+    """Raise ValueError unless lanes maps each lane name to {"reviewers": int >= 1, "receipts": bool}."""
+    if not (isinstance(lanes, dict) and lanes):
+        raise ValueError("lanes file must be a non-empty JSON object of lane name -> settings")
+    for name, lane in lanes.items():
+        if not isinstance(lane, dict):
+            raise ValueError(f"lane {name}: settings must be an object with reviewers and receipts")
+        r = lane.get("reviewers")
+        if not (isinstance(r, int) and not isinstance(r, bool) and r >= 1):
+            raise ValueError(f"lane {name}: reviewers must be an integer of at least 1")
+        if not isinstance(lane.get("receipts"), bool):
+            raise ValueError(f"lane {name}: receipts must be true or false")
+
 def audit_scope(repo, contract, base):
     """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
     changed = set(git(repo, "diff", "--no-renames", "--name-only", base, "HEAD").splitlines())
@@ -81,7 +94,8 @@ def add_verdict(repo, contract, reviewer, verdict, note=""):
 
 def gate(repo, contract, base, lanes=None):
     """Return a list of reasons the work cannot pass. Empty list means it passes."""
-    lanes = lanes or DEFAULT_LANES
+    if lanes is None: lanes = DEFAULT_LANES
+    else: validate_lanes(lanes)
     problems = []
     lane = lanes.get(contract["lane"])
     if lane is None:
