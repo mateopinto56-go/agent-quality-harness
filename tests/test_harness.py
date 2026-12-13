@@ -161,5 +161,20 @@ class Harness(unittest.TestCase):
             self.assertEqual(r.returncode, code, f"{task}: {r.stdout}{r.stderr}")
             self.assertNotIn("Traceback", r.stderr)
 
+    def test_review_requires_a_named_reviewer(self):
+        for extra in ((), ("--reviewer", ""), ("--reviewer", "  ")):
+            r = self.cli("review", "--verdict", "approve", *extra)
+            self.assertEqual(r.returncode, 2, f"{extra}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertFalse((self.repo / ".harness" / "t1.verdicts.json").exists())
+        self.assertEqual(self.cli("review", "--reviewer", "rev-b").returncode, 2)  # no --verdict
+
+    def test_gate_ignores_stored_verdict_without_reviewer(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        vp = self.repo / ".harness" / "t1.verdicts.json"
+        items = json.loads(vp.read_text()); items[0]["reviewer"] = None; vp.write_text(json.dumps(items))
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("has 0", r.stdout)
+
 if __name__ == "__main__":
     unittest.main()
