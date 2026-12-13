@@ -1,5 +1,5 @@
 """Quality harness for automated coding workers: contract -> scope audit -> receipts -> independent review -> gate."""
-import fnmatch, hashlib, json, subprocess, time
+import fnmatch, hashlib, json, re, subprocess, time
 from pathlib import Path
 
 REQUIRED = ["task", "lane", "executor", "allowed", "criteria"]
@@ -38,6 +38,8 @@ def validate_contract(c):
     nonempty = lambda v: isinstance(v, str) and v.strip() != ""
     errors = [f"missing field: {k}" for k in REQUIRED if k not in c]
     errors += [f"{k} must be a non-empty string" for k in ("task", "lane", "executor") if k in c and not nonempty(c[k])]
+    if nonempty(c.get("task")) and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", c["task"]):
+        errors.append("task may only use letters, digits, '.', '_' and '-', and must start with a letter or digit (it names files in .harness/)")
     if "criteria" in c and not (isinstance(c["criteria"], list) and c["criteria"] and all(map(nonempty, c["criteria"]))):
         errors.append("criteria must be a non-empty list of shell commands (non-empty strings)")
     if "allowed" in c and not (isinstance(c["allowed"], list) and c["allowed"] and all(map(nonempty, c["allowed"]))):
