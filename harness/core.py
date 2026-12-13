@@ -10,7 +10,10 @@ DEFAULT_LANES = {
 }
 
 def load_json(path):
-    return json.loads(Path(path).read_text())
+    try:
+        return json.loads(Path(path).read_text())
+    except OSError:
+        raise ValueError(f"cannot read {path}") from None
 
 def state_dir(repo):
     d = Path(repo) / ".harness"
@@ -20,7 +23,10 @@ def state_dir(repo):
     return d
 
 def git(repo, *args):
-    return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=True).stdout.strip()
+    try:
+        return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=True).stdout.strip()
+    except subprocess.CalledProcessError:
+        raise ValueError(f"not a git repository (or unknown --base): {repo}") from None
 
 def worktree_state(repo):
     """Fingerprint of uncommitted work (tracked diff, staged changes and untracked file contents), ignoring .harness/."""
@@ -87,9 +93,10 @@ def add_verdict(repo, contract, reviewer, verdict, note=""):
         raise ValueError("the executor cannot review its own work")
     if verdict not in ("approve", "reject"):
         raise ValueError("verdict must be approve or reject")
+    head, state = git(repo, "rev-parse", "HEAD"), worktree_state(repo)  # fail on a non-git --repo before creating .harness/
     path = state_dir(repo) / f"{contract['task']}.verdicts.json"
     items = json.loads(path.read_text()) if path.exists() else []
-    items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": git(repo, "rev-parse", "HEAD"), "state": worktree_state(repo), "time": time.time()})
+    items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state, "time": time.time()})
     path.write_text(json.dumps(items, indent=2))
 
 def gate(repo, contract, base, lanes=None):
