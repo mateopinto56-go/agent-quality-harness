@@ -176,5 +176,19 @@ class Harness(unittest.TestCase):
         r = self.cli("gate")
         self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("has 0", r.stdout)
 
+    def test_gate_rejects_malformed_lanes_file(self):
+        bad = [{"code": {}}, {"code": {"receipts": False}}, {"code": {"reviewers": "1", "receipts": False}},
+               {"code": {"reviewers": 0, "receipts": False}}, {}, [], {"code": 5}]
+        lanes = Path(tempfile.mkdtemp()) / "lanes.json"  # outside the repo, so it is not an out-of-scope file
+        for content in bad:
+            lanes.write_text(json.dumps(content))
+            r = self.cli("gate", "--lanes", lanes)
+            self.assertEqual(r.returncode, 2, f"{content}: {r.stdout}{r.stderr}")
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertTrue(r.stdout.startswith("error:"), r.stdout)
+        example = Path(__file__).resolve().parent.parent / "examples" / "lanes.example.json"
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(self.cli("gate", "--lanes", example).returncode, 0)
+
 if __name__ == "__main__":
     unittest.main()
