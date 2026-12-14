@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "agent-quality-harness"
+abstract: >-
+  A small, dependency-free quality gate for work done by automated coding
+  workers.
+authors:
+  - family-names: "Pinto"
+    given-names: "Mateo"
+repository-code: "https://github.com/mateopinto56-go/agent-quality-harness"
+license: "MIT"
