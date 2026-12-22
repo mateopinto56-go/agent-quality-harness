@@ -25,9 +25,12 @@ def state_dir(repo):
 def git_raw(repo, *args):
     """Exact git output: no newline translation or stripping, which would garble file names."""
     try:
-        return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, check=True).stdout.decode("utf-8", "surrogateescape")
+        r = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, check=True)
     except subprocess.CalledProcessError:
         raise ValueError(f"not a git repository (or unknown --base): {repo}") from None
+    if args[0] == "ls-files" and r.stderr:  # it skips a folder it cannot open, warns and still exits 0
+        raise ValueError(f"cannot list every file in {repo}: {r.stderr.decode('utf-8', 'replace').strip()}")
+    return r.stdout.decode("utf-8", "surrogateescape")
 
 def git(repo, *args):
     return git_raw(repo, *args).strip()
@@ -60,10 +63,13 @@ def path_state(path):
     return h.hexdigest()
 
 def worktree_state(repo):
-    """Fingerprint of uncommitted work (tracked diff, untracked files, nested repositories and submodules), ignoring .harness/."""
+    """Fingerprint of uncommitted work (tracked diff, staged diff, untracked files, nested repositories and submodules), ignoring .harness/."""
     here = ("--", ".", ":(exclude).harness")
     h = hashlib.sha256()
     h.update(git_raw(repo, "diff", "--no-ext-diff", "--full-index", "HEAD", *here).encode("utf-8", "surrogateescape"))
+    # the diff above skips the index, so a staged edit whose file was put back needs its own diff, kept apart from the first
+    staged = git_raw(repo, "diff", "--no-ext-diff", "--full-index", "--ignore-submodules=none", "--cached", "HEAD", *here)
+    if staged: h.update(f"\0staged\0{staged}".encode("utf-8", "surrogateescape"))
     names = set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard", *here))
     # git diff only says a submodule is "-dirty", so submodules (mode 160000) are read like nested repositories
     names |= {e.split("\t", 1)[1] for e in git_names(repo, "ls-files", "-z", "--stage", *here) if e.startswith("160000 ")}

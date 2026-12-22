@@ -312,6 +312,32 @@ class Harness(unittest.TestCase):
         r = self.cli("gate")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertIn("cannot read", r.stdout)
 
+    def test_untracked_folder_already_unreadable_fails_closed(self):
+        d = self.repo / "locked"; d.mkdir(); (d / "q").write_text("1\n")
+        d.chmod(0); self.addCleanup(d.chmod, 0o755)
+        if os.access(d, os.R_OK): self.skipTest("running as root")
+        for r in (self.cli("receipt"), self.cli("gate")):
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertIn("cannot list every file", r.stdout)
+
+    def test_gate_notices_edit_left_only_in_the_index(self):
+        a = self.repo / "src" / "a.py"
+        self.approve()
+        a.write_text("bad\n"); self.git("add", "src/a.py"); a.write_text("x = 2\n")
+        self.assert_stale()
+
+    def test_gate_notices_approved_edit_moved_to_the_index(self):
+        a = self.repo / "src" / "a.py"; a.write_text("x = 3\n")
+        self.approve()
+        self.git("add", "src/a.py"); a.write_text("x = 2\n")
+        self.assert_stale()
+
+    def test_gate_notices_staged_commit_of_ignored_submodule(self):
+        self.add_submodule(); self.git("config", "submodule.sub.ignore", "all")
+        self.approve()
+        r = self.git("update-index", "--cacheinfo", "160000," + "1" * 40 + ",sub")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assert_stale()
+
 
 if __name__ == "__main__":
     unittest.main()

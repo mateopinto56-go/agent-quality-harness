@@ -40,7 +40,7 @@ State is stored in `.harness/` inside the repository being checked. The harness 
 - `.harness/` holds receipts and verdicts as plain JSON. **Anyone with write access can edit it.** For stronger guarantees keep it outside the worker's reach (separate user, read-only mount). The folder is always `.harness/` at the repository root, and the harness does not check signatures: if you sign the files, verify them yourself before the gate.
 - Criteria are **executed with `shell=True`** from the contract. Only run contracts you trust, and never build a contract from untrusted input.
 - Scope audit covers committed changes since `--base`, unstaged and staged changes, and untracked files (not ignored ones). In the allowed globs `*` also matches `/`, so `src/*` covers every subfolder of `src`.
-- A receipt or approval is **invalidated by a new commit or by any uncommitted edit** to tracked or untracked files (ignored files are not checked), including those inside submodules and nested repositories: the harness stores the commit plus a fingerprint of the working tree and compares both at the gate.
+- A receipt or approval is **invalidated by a new commit or by an uncommitted edit**, staged or not, to tracked or untracked files, including those inside submodules and nested repositories (not checked: ignored files, files marked `assume-unchanged` or `skip-worktree`, and what is only staged inside a submodule or nested repository): the harness stores the commit plus a fingerprint of the working tree and index and compares both at the gate.
 
 ## Tests
 
