@@ -1,5 +1,5 @@
 """Quality harness for automated coding workers: contract -> scope audit -> receipts -> independent review -> gate."""
-import fnmatch, hashlib, json, re, subprocess, time
+import fnmatch, hashlib, json, os, re, subprocess, time
 from pathlib import Path
 
 REQUIRED = ["task", "lane", "executor", "allowed", "criteria"]
@@ -36,14 +36,39 @@ def git_names(repo, *args):
     """File names from a git command, NUL-separated (-z) so git never quotes them."""
     return [f for f in git_raw(repo, *args).split("\0") if f]
 
-def worktree_state(repo):
-    """Fingerprint of uncommitted work (tracked diff, staged changes and untracked file contents), ignoring .harness/."""
+def path_state(path):
+    """Fingerprint of one path: link target, file mode and content, or every non-ignored file of a nested repository."""
     h = hashlib.sha256()
-    h.update(git_raw(repo, "diff", "HEAD", "--", ".", ":(exclude).harness").encode("utf-8", "surrogateescape"))
-    for f in sorted(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard", "--", ".", ":(exclude).harness")):
-        h.update(f.encode("utf-8", "surrogateescape"))
-        try: h.update((Path(repo) / f).read_bytes())
-        except OSError: pass
+    try:
+        if path.is_symlink():
+            h.update(b"link\0" + os.fsencode(os.readlink(path)) + b"\0")
+            if not path.is_file(): return h.hexdigest()  # to a folder, or dangling: the target path is all there is
+        if path.is_dir():
+            if (path / ".git").exists():
+                h.update(b"repo\0")
+                for f in sorted(set(git_names(path, "ls-files", "-z", "--cached", "--others", "--exclude-standard"))):
+                    h.update(f"{f}\0{path_state(path / f)}\0".encode("utf-8", "surrogateescape"))
+            elif any(path.iterdir()):  # git reports nothing about files left in a submodule that is not checked out
+                raise ValueError(f"cannot check {str(path)!r}: submodule folder has files but is not checked out")
+            else: h.update(b"empty\0")
+        elif path.exists():
+            h.update(b"exec\0" if path.stat().st_mode & 0o100 else b"file\0")
+            h.update(path.read_bytes())
+        else: h.update(b"missing\0")
+    except OSError as e:
+        raise ValueError(f"cannot read {str(path)!r}: {e.strerror}") from None
+    return h.hexdigest()
+
+def worktree_state(repo):
+    """Fingerprint of uncommitted work (tracked diff, untracked files, nested repositories and submodules), ignoring .harness/."""
+    here = ("--", ".", ":(exclude).harness")
+    h = hashlib.sha256()
+    h.update(git_raw(repo, "diff", "--no-ext-diff", "--full-index", "HEAD", *here).encode("utf-8", "surrogateescape"))
+    names = set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard", *here))
+    # git diff only says a submodule is "-dirty", so submodules (mode 160000) are read like nested repositories
+    names |= {e.split("\t", 1)[1] for e in git_names(repo, "ls-files", "-z", "--stage", *here) if e.startswith("160000 ")}
+    for f in sorted(names):
+        h.update(f"\0{f}\0{path_state(Path(repo) / f)}".encode("utf-8", "surrogateescape"))
     return h.hexdigest()
 
 def validate_contract(c):
