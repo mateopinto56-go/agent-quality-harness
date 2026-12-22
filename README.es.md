@@ -15,7 +15,7 @@ Cualquier commit nuevo invalida los recibos y aprobaciones anteriores.
 ## Instalación
 
 ```sh
-git clone <este repositorio> && cd agent-quality-harness && chmod +x bin/agent-harness
+git clone https://github.com/mateopinto56-go/agent-quality-harness.git && cd agent-quality-harness && chmod +x bin/agent-harness
 ```
 
 Python 3.8+ y git. Solo biblioteca estándar.
