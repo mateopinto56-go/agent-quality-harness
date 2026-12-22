@@ -29,6 +29,8 @@ def main():
         print("\n".join(errs)); return 1
     if a.cmd == "validate":
         print("contract ok"); return 0
+    # git lists untracked files relative to the folder it runs in, so always work from the repository root
+    a.repo = core.git(a.repo, "rev-parse", "--show-toplevel")
     if a.cmd == "scope":
         out = core.audit_scope(a.repo, c, a.base)
         print("\n".join(out) if out else "in scope"); return 1 if out else 0

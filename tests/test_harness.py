@@ -203,6 +203,11 @@ class Harness(unittest.TestCase):
             self.assertNotIn("Traceback", r.stderr, name)
             self.assertTrue(r.stdout.startswith("error:"), f"{name}: {r.stdout}")
         self.assertFalse((plain / ".harness").exists())
+    def test_subdirectory_repo_still_sees_the_whole_repository(self):
+        (self.repo / "stray.txt").write_text("x")
+        r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo / "src", "--base", "HEAD~1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr); self.assertIn("stray.txt", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
