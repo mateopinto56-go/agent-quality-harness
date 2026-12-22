@@ -39,6 +39,10 @@ def git_names(repo, *args):
     """File names from a git command, NUL-separated (-z) so git never quotes them."""
     return [f for f in git_raw(repo, *args).split("\0") if f]
 
+def submodules(repo, *paths):
+    """Paths recorded as submodules (mode 160000)."""
+    return {e.split("\t", 1)[1] for e in git_names(repo, "ls-files", "-z", "--stage", *paths) if e.startswith("160000 ")}
+
 def path_state(path):
     """Fingerprint of one path: link target, file mode and content, or every non-ignored file of a nested repository."""
     h = hashlib.sha256()
@@ -49,8 +53,12 @@ def path_state(path):
         if path.is_dir():
             if (path / ".git").exists():
                 h.update(b"repo\0")
+                modules = submodules(path)
                 for f in sorted(set(git_names(path, "ls-files", "-z", "--cached", "--others", "--exclude-standard"))):
-                    h.update(f"{f}\0{path_state(path / f)}\0".encode("utf-8", "surrogateescape"))
+                    p = path / f
+                    # a tracked file replaced by a plain folder: git lists what is in the folder as separate files
+                    replaced = f not in modules and p.is_dir() and not p.is_symlink() and not (p / ".git").exists()
+                    h.update(f"{f}\0{'missing' if replaced else path_state(p)}\0".encode("utf-8", "surrogateescape"))
             elif any(path.iterdir()):  # git reports nothing about files left in a submodule that is not checked out
                 raise ValueError(f"cannot check {str(path)!r}: submodule folder has files but is not checked out")
             else: h.update(b"empty\0")
@@ -71,8 +79,8 @@ def worktree_state(repo):
     staged = git_raw(repo, "diff", "--no-ext-diff", "--no-textconv", "--full-index", "--ignore-submodules=none", "--cached", "HEAD", *here)
     if staged: h.update(f"\0staged\0{staged}".encode("utf-8", "surrogateescape"))
     names = set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard", *here))
-    # git diff only says a submodule is "-dirty", so submodules (mode 160000) are read like nested repositories
-    names |= {e.split("\t", 1)[1] for e in git_names(repo, "ls-files", "-z", "--stage", *here) if e.startswith("160000 ")}
+    # git diff only says a submodule is "-dirty", so submodules are read like nested repositories
+    names |= submodules(repo, *here)
     for f in sorted(names):
         h.update(f"\0{f}\0{path_state(Path(repo) / f)}".encode("utf-8", "surrogateescape"))
     return h.hexdigest()

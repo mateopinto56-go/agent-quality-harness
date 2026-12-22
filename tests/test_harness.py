@@ -275,6 +275,21 @@ class Harness(unittest.TestCase):
         (nested / "a.py").write_text("2\n")
         self.assert_stale()
 
+    def test_tracked_file_replaced_by_a_folder_in_a_nested_repo(self):
+        nested = self.new_repo(self.repo / "nested"); sh("git", "add", "-A", cwd=nested)
+        (nested / "a.py").unlink(); (nested / "a.py").mkdir(); (nested / "a.py" / "b.py").write_text("1\n")
+        self.approve()
+        (nested / "a.py" / "b.py").write_text("2\n")
+        self.assert_stale()
+
+    def test_files_in_a_nested_submodule_that_is_not_checked_out_stop_the_gate(self):
+        nested = self.new_repo(self.repo / "nested")
+        self.approve()
+        sh("git", "update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",sub", cwd=nested)
+        (nested / "sub").mkdir(); (nested / "sub" / "left.py").write_text("1\n")
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertIn("not checked out", r.stdout)
+
     def test_gate_notices_retargeted_untracked_symlink(self):
         one, two = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
         for first, second in ((one, two), (one / "gone", two / "gone")):  # to a folder, then dangling
