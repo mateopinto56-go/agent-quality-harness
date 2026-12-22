@@ -66,9 +66,9 @@ def worktree_state(repo):
     """Fingerprint of uncommitted work (tracked diff, staged diff, untracked files, nested repositories and submodules), ignoring .harness/."""
     here = ("--", ".", ":(exclude).harness")
     h = hashlib.sha256()
-    h.update(git_raw(repo, "diff", "--no-ext-diff", "--full-index", "HEAD", *here).encode("utf-8", "surrogateescape"))
+    h.update(git_raw(repo, "diff", "--no-ext-diff", "--no-textconv", "--full-index", "HEAD", *here).encode("utf-8", "surrogateescape"))
     # the diff above skips the index, so a staged edit whose file was put back needs its own diff, kept apart from the first
-    staged = git_raw(repo, "diff", "--no-ext-diff", "--full-index", "--ignore-submodules=none", "--cached", "HEAD", *here)
+    staged = git_raw(repo, "diff", "--no-ext-diff", "--no-textconv", "--full-index", "--ignore-submodules=none", "--cached", "HEAD", *here)
     if staged: h.update(f"\0staged\0{staged}".encode("utf-8", "surrogateescape"))
     names = set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard", *here))
     # git diff only says a submodule is "-dirty", so submodules (mode 160000) are read like nested repositories
@@ -106,9 +106,9 @@ def validate_lanes(lanes):
 
 def audit_scope(repo, contract, base):
     """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
-    changed = set(git_names(repo, "diff", "-z", "--no-renames", "--name-only", base, "HEAD"))
-    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--name-only"))
-    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--name-only", "--cached"))
+    changed = set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only", base, "HEAD"))
+    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only"))
+    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only", "--cached"))
     changed |= set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard"))
     changed = {f for f in changed if not f.startswith(".harness/")}
     # unprintable names are escaped so each one stays on a single line of the report

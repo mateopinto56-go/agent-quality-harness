@@ -338,6 +338,32 @@ class Harness(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assert_stale()
 
+    def test_gate_notices_edit_hidden_by_textconv(self):
+        a = self.repo / "src" / "a.py"
+        self.git("config", "diff.hide.textconv", "true")  # prints nothing for any file
+        (self.repo / ".git" / "info" / "attributes").write_text("*.py diff=hide\n")
+        self.approve()
+        a.write_text("bad\n")
+        with self.subTest("working tree"): self.assert_stale()
+        self.git("add", "src/a.py"); a.write_text("x = 2\n")
+        with self.subTest("index"): self.assert_stale()
+
+    def test_scope_sees_submodule_that_git_is_told_to_ignore(self):
+        module = self.add_submodule(); self.git("config", "diff.ignoreSubmodules", "all")
+        self.git("commit", "-q", "--allow-empty", "-m", "next")
+        self.assertEqual(self.cli("scope").returncode, 0)
+        def assert_reported():
+            r = self.cli("scope")
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr); self.assertIn("sub", r.stdout)
+        (module / "a.py").write_text("2\n")
+        with self.subTest("working tree"): assert_reported()
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "edit", cwd=module)
+        self.git("update-index", "--cacheinfo", "160000," + sh("git", "rev-parse", "HEAD", cwd=module).stdout.strip() + ",sub")
+        with self.subTest("index"): assert_reported()
+        self.git("commit", "-qm", "move submodule")
+        self.assertEqual(self.git("rev-parse", "HEAD:sub").stdout, sh("git", "rev-parse", "HEAD", cwd=module).stdout)
+        with self.subTest("commit"): assert_reported()
+
 
 if __name__ == "__main__":
     unittest.main()
