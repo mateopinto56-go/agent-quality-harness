@@ -24,10 +24,12 @@ Python 3.8+ y git. Solo biblioteca estándar.
 
 ```sh
 bin/agent-harness validate examples/contract.example.json
-bin/agent-harness scope   contract.json --base main
-bin/agent-harness receipt contract.json
-bin/agent-harness review  contract.json --reviewer reviewer-b --verdict approve
-bin/agent-harness gate    contract.json --base main --lanes examples/lanes.example.json
+# el contrato va en .harness/ para que la auditoría de alcance no lo cuente como un cambio
+mkdir -p .harness && cp examples/contract.example.json .harness/contract.json
+bin/agent-harness scope   .harness/contract.json --base main
+bin/agent-harness receipt .harness/contract.json
+bin/agent-harness review  .harness/contract.json --reviewer reviewer-b --verdict approve
+bin/agent-harness gate    .harness/contract.json --base main --lanes examples/lanes.example.json
 ```
 
 El estado se guarda en `.harness/` (ignorado por git) dentro del repositorio.

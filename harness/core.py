@@ -86,10 +86,13 @@ def make_receipts(repo, contract):
     path.write_text(json.dumps(receipts, indent=2))
     return receipts
 
+def _who(name):
+    return name.strip().casefold()
+
 def add_verdict(repo, contract, reviewer, verdict, note=""):
     if not (isinstance(reviewer, str) and reviewer.strip()):
         raise ValueError("a reviewer name is required")
-    if reviewer == contract["executor"]:
+    if _who(reviewer) == _who(contract["executor"]):
         raise ValueError("the executor cannot review its own work")
     if verdict not in ("approve", "reject"):
         raise ValueError("verdict must be approve or reject")
@@ -124,7 +127,8 @@ def gate(repo, contract, base, lanes=None):
     verdicts = [v for v in (json.loads(vp.read_text()) if vp.exists() else []) if v["head"] == head and v.get("state") == state]
     latest = {}
     for v in verdicts:
-        if str(v.get("reviewer") or "").strip(): latest[v["reviewer"]] = v["verdict"]
+        who = _who(str(v.get("reviewer") or ""))
+        if who and who != _who(contract["executor"]): latest[who] = v["verdict"]
     if "reject" in latest.values(): problems.append("a reviewer rejected this version")
     approvals = sum(1 for v in latest.values() if v == "approve")
     if approvals < lane["reviewers"]:
