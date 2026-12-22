@@ -31,7 +31,7 @@ bin/agent-harness review  .harness/contract.json --reviewer reviewer-b --verdict
 bin/agent-harness gate    .harness/contract.json --base main --lanes examples/lanes.example.json
 ```
 
-El contrato va en `.harness/` para que la auditoría de alcance no lo cuente como un cambio. El estado se guarda en `.harness/`, dentro del repositorio que se revisa. El arnés deja esa carpeta fuera de sus comprobaciones, pero solo el `.gitignore` de este repositorio la incluye: añádela al tuyo.
+Ejecútalo en una rama con tus cambios: en un clon recién hecho no hay nada que revisar, y `scope` y `gate` salen con 2. El contrato va en `.harness/` para que la auditoría de alcance no lo cuente como un cambio. El estado se guarda en `.harness/`, dentro del repositorio que se revisa. El arnés deja esa carpeta fuera de sus comprobaciones, pero solo el `.gitignore` de este repositorio la incluye: añádela al tuyo.
 
 ## Límites y modelo de confianza
 

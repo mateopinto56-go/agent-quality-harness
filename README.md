@@ -31,7 +31,7 @@ bin/agent-harness review  .harness/contract.json --reviewer reviewer-b --verdict
 bin/agent-harness gate    .harness/contract.json --base main --lanes examples/lanes.example.json
 ```
 
-The contract goes in `.harness/` so that the scope audit does not count it as a change. State is stored in `.harness/` inside the repository being checked. The harness leaves that folder out of its own checks, but only this repository's `.gitignore` lists it: add it to yours.
+Run it on a branch with your changes: on a fresh clone there is nothing to check, so `scope` and `gate` exit with 2. The contract goes in `.harness/` so that the scope audit does not count it as a change. State is stored in `.harness/` inside the repository being checked. The harness leaves that folder out of its own checks, but only this repository's `.gitignore` lists it: add it to yours.
 
 ## Limits and trust model
 
