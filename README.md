@@ -4,7 +4,7 @@ English | [Español](README.es.md)
 
 A command-line check for teams that let automated workers change a Git repository. You write a JSON file, the **contract**, with the files a task may touch and the commands that must succeed. `agent-harness gate` exits 0 only if:
 
-1. every file changed since `--base` matches the allowed patterns (**scope audit**; without `--base` it only checks the last commit and uncommitted changes);
+1. every file changed since `--base` matches the allowed patterns (**scope audit**; without `--base`, or with no changes since it, the gate exits with 2);
 2. every command was run on this exact version and succeeded (**receipts**; the `docs` lane does not ask for them);
 3. a reviewer whose name is not the worker's approved this exact version, and no reviewer's latest verdict is a rejection (**review**; the `infra` lane needs two approvals).
 

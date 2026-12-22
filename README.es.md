@@ -4,7 +4,7 @@
 
 Una comprobación de línea de comandos para equipos que dejan que procesos automáticos cambien un repositorio de Git. Escribes un archivo JSON, el **contrato**, con los archivos que puede tocar una tarea y los comandos que tienen que salir bien. `agent-harness gate` sale con 0 solo si:
 
-1. todo archivo cambiado desde `--base` encaja en los patrones permitidos (**auditoría de alcance**; sin `--base` solo mira el último commit y lo que aún no tiene commit);
+1. todo archivo cambiado desde `--base` encaja en los patrones permitidos (**auditoría de alcance**; sin `--base`, o si no hay cambios desde ella, el gate sale con 2);
 2. cada comando se ejecutó sobre esta versión exacta y salió bien (**recibos**; el carril `docs` no los pide);
 3. un revisor con un nombre distinto al del proceso aprobó esta versión exacta y el último voto de ningún revisor es un rechazo (**revisión**; el carril `infra` pide dos aprobaciones).
 
