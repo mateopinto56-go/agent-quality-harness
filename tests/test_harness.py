@@ -208,6 +208,19 @@ class Harness(unittest.TestCase):
         r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo / "src", "--base", "HEAD~1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr); self.assertIn("stray.txt", r.stdout)
 
+    def test_executor_cannot_review_itself_under_another_spelling(self):
+        r = self.cli("review", "--reviewer", "Worker-A ", "--verdict", "approve")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_one_reviewer_spelled_twice_counts_once(self):
+        c = json.loads(self.contract.read_text()); c["lane"] = "infra"; self.contract.write_text(json.dumps(c))
+        self.git("commit", "-qam", "infra lane")
+        self.cli("receipt")
+        for name in ("rev-b", "REV-B "):
+            self.cli("review", "--reviewer", name, "--verdict", "approve")
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("has 1", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
