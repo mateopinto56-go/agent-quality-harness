@@ -1,5 +1,5 @@
 """Quality harness for automated coding workers: contract -> scope audit -> receipts -> independent review -> gate."""
-import fnmatch, hashlib, json, os, re, subprocess, time
+import fnmatch, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 REQUIRED = ["task", "lane", "executor", "allowed", "criteria"]
@@ -115,6 +115,7 @@ def validate_lanes(lanes):
 def audit_scope(repo, contract, base):
     """Changed files (committed since the branch point with base, plus working tree) that fall outside the contract's globs."""
     diff = lambda *what: set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only", *what))
+    name, base = base, git(repo, "rev-parse", "--verify", "--end-of-options", base)  # never an option of git diff
     changed = diff(base, "HEAD")
     # base may have moved on: leave out what HEAD has exactly as at every branch point (there can be several).
     # A shallow clone may name the wrong branch point and hide a change, so there base itself is the reference.
@@ -122,9 +123,15 @@ def audit_scope(repo, contract, base):
         try: points = git(repo, "merge-base", "--all", base, "HEAD").split()
         except ValueError: points = []  # unrelated history, or base is a tree
         if points: changed &= set().union(*(diff(p, "HEAD") for p in points))
+    committed = {f for f in changed if not f.startswith(".harness/")}
     changed |= diff() | diff("--cached")
     changed |= set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard"))
     changed = {f for f in changed if not f.startswith(".harness/")}
+    if not changed:
+        raise ValueError(f"nothing to check: no changes since {name}; pass as --base the commit the work started from")
+    if not committed:
+        print(f"note: no committed changes since {name}, only uncommitted changes were checked; "
+              "if the work has commits, pass as --base the commit it started from", file=sys.stderr)
     # unprintable names are escaped so each one stays on a single line of the report
     return sorted(f if f.isprintable() else json.dumps(f) for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))
 

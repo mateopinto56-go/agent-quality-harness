@@ -338,6 +338,31 @@ class Harness(unittest.TestCase):
             r = sh(sys.executable, BIN, cmd[0], self.contract, "--repo", self.repo, *cmd[1:])
             self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_a_base_that_leaves_nothing_to_check_does_not_pass(self):
+        (self.repo / "secret.txt").write_text("x"); self.git("add", "-A"); self.git("commit", "-qm", "out of scope, on main itself")
+        self.assertEqual(self.cli("receipt").returncode, 0)
+        self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 0)
+        self.git("branch", "merged-into"); start = self.git("rev-parse", "HEAD~1").stdout.strip()
+        for cmd in ("scope", "gate"):
+            for base in ("main", "HEAD", "merged-into"):
+                r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", base)
+                self.assertEqual(r.returncode, 2, f"{cmd} {base}: {r.stdout}"); self.assertIn("nothing to check", r.stdout + r.stderr)
+            r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", start)
+            self.assertEqual(r.returncode, 1); self.assertIn("secret.txt", r.stdout)
+
+    def test_base_is_never_read_as_a_git_option(self):
+        (self.repo / "secret.txt").write_text("x"); self.git("add", "-A"); self.git("commit", "-qm", "out of scope")
+        for base in ("--stat", "--cached", "--quiet"):
+            r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo, "--base=" + base)
+            self.assertEqual(r.returncode, 2, f"{base}: {r.stdout}"); self.assertIn("unknown --base", r.stdout + r.stderr)
+
+    def test_says_when_only_uncommitted_changes_were_checked(self):
+        (self.repo / "secret.txt").write_text("x"); self.git("add", "-A"); self.git("commit", "-qm", "out of scope")
+        (self.repo / "src" / "a.py").write_text("x = 4\n")
+        r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo, "--base", "main")
+        self.assertIn("only uncommitted changes were checked", r.stderr)
+        self.assertNotIn("only uncommitted", self.cli("scope").stderr)
+
     def test_unknown_base_is_an_error(self):
         for cmd in ("scope", "gate"):
             r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", "no-such-ref")
