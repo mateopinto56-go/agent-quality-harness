@@ -6,7 +6,8 @@
   agent-harness receipt CONTRACT.json                run every criterion, store exit code + output hash at HEAD
   agent-harness review  CONTRACT.json --reviewer NAME --verdict approve|reject [--note TEXT]
   agent-harness gate    CONTRACT.json --base REF [--lanes LANES.json]    exit 0 only if everything holds
-Run from the repository (or pass --repo).
+Run from the repository (or pass --repo). scope and gate need --base: the branch or commit the work
+started from, such as main. With --base HEAD~1 they only see the last commit and uncommitted changes.
 """
 import argparse, json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
@@ -17,12 +18,14 @@ def main():
     ap.add_argument("cmd", choices=["validate", "scope", "receipt", "review", "gate"])
     ap.add_argument("contract")
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--base", default="HEAD~1")
+    ap.add_argument("--base")
     ap.add_argument("--reviewer"); ap.add_argument("--verdict"); ap.add_argument("--note", default="")
     ap.add_argument("--lanes")
     a = ap.parse_args()
     if a.cmd == "review" and (a.reviewer is None or a.verdict is None):
         ap.error("review needs --reviewer NAME and --verdict approve|reject")
+    if a.cmd in ("scope", "gate") and not a.base:
+        ap.error(f"{a.cmd} needs --base REF, the branch or commit the work started from (HEAD~1 only checks the last commit)")
     c = core.load_json(a.contract)
     errs = core.validate_contract(c)
     if errs:

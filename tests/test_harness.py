@@ -322,6 +322,22 @@ class Harness(unittest.TestCase):
         self.assertEqual(sh("git", "merge-base", "--all", "origin/main", "HEAD", cwd=clone).stdout, old)
         self.assert_scope("origin/main", "x.txt", repo=clone)
 
+    def test_scope_and_gate_do_not_pass_without_a_base(self):
+        self.git("checkout", "-qb", "work")
+        (self.repo / "secret.txt").write_text("x"); self.git("add", "secret.txt"); self.git("commit", "-qm", "out of scope")
+        (self.repo / "src" / "a.py").write_text("x = 3\n"); self.git("commit", "-qam", "in scope")
+        self.assertEqual(self.cli("receipt").returncode, 0)
+        self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 0)
+        for cmd in ("scope", "gate"):
+            for base in ((), ("--base", "")):  # an unset variable in a script gives an empty one
+                r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, *base)
+                self.assertEqual(r.returncode, 2, r.stdout); self.assertIn(f"{cmd} needs --base", r.stderr)
+            r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", "main")
+            self.assertEqual(r.returncode, 1); self.assertIn("secret.txt", r.stdout)
+        for cmd in (("receipt",), ("review", "--reviewer", "rev-b", "--verdict", "approve"), ("validate",)):
+            r = sh(sys.executable, BIN, cmd[0], self.contract, "--repo", self.repo, *cmd[1:])
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_unknown_base_is_an_error(self):
         for cmd in ("scope", "gate"):
             r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", "no-such-ref")
