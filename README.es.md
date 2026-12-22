@@ -2,13 +2,13 @@
 
 # agent-quality-harness
 
-Una puerta de calidad pequeña y sin dependencias para el trabajo de procesos automáticos de programación. Un trabajo no cuenta como terminado hasta que tiene:
+Una comprobación de línea de comandos para equipos que dejan que procesos automáticos cambien un repositorio de Git. Escribes un archivo JSON, el **contrato**, con los archivos que puede tocar una tarea y los comandos que tienen que salir bien. `agent-harness gate` sale con 0 solo si:
 
-1. un **contrato** (tarea, carril, ejecutor, patrones de archivos permitidos, criterios como comandos de shell);
-2. una **auditoría de alcance** limpia (ningún archivo cambiado fuera de lo permitido);
-3. **recibos**, en los carriles que los exigen (cada criterio se ejecutó en el commit actual: se guardan el código de salida y el hash de la salida). `code` e `infra` los piden, `docs` no;
-4. **revisión independiente** (un revisor distinto del ejecutor aprobó *este* commit);
-5. una **puerta por carril** (los carriles más estrictos, como `infra`, piden más aprobaciones).
+1. todo archivo cambiado encaja en los patrones permitidos (**auditoría de alcance**);
+2. cada comando se ejecutó sobre esta versión exacta y salió bien (**recibos**; el carril `docs` no los pide);
+3. un revisor con un nombre distinto al del proceso aprobó esta versión exacta y ninguno la rechazó (**revisión**; el carril `infra` pide dos aprobaciones).
+
+Un **carril** es el tipo de tarea: `docs`, `code` o `infra` por defecto. Los nombres de los revisores se declaran, no se verifican. Solo biblioteca estándar de Python.
 
 Cualquier commit nuevo invalida los recibos y aprobaciones anteriores.
 

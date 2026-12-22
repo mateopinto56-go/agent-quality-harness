@@ -2,13 +2,13 @@ English | [Español](README.es.md)
 
 # agent-quality-harness
 
-A small, dependency-free quality gate for work done by automated coding workers. Work does not count as done until it has:
+A command-line check for teams that let automated workers change a Git repository. You write a JSON file, the **contract**, with the files a task may touch and the commands that must succeed. `agent-harness gate` exits 0 only if:
 
-1. a **contract** (task, lane, executor, allowed file globs, criteria as shell commands);
-2. a clean **scope audit** (no changed file outside the allowed globs);
-3. **receipts**, in lanes that require them (each criterion was run at the current commit: exit code and output hash recorded). `code` and `infra` do, `docs` does not;
-4. **independent review** (a reviewer different from the executor approved *this* commit);
-5. a **lane gate** (stricter lanes, such as `infra`, need more approvals).
+1. every changed file matches the allowed patterns (**scope audit**);
+2. every command was run on this exact version and succeeded (**receipts**; the `docs` lane does not ask for them);
+3. a reviewer whose name is not the worker's approved this exact version, and none rejected it (**review**; the `infra` lane needs two approvals).
+
+A **lane** is the kind of task: `docs`, `code` or `infra` by default. Reviewer names are declared, not verified. Python standard library only.
 
 Any new commit invalidates earlier receipts and approvals.
 

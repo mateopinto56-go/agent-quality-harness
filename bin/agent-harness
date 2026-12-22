@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agent-harness: contract, scope audit, receipts, independent review and a per-lane gate.
+"""agent-harness: contract, scope audit, receipts, review by a different name than the executor's (declared, not verified) and a per-lane gate.
 
   agent-harness validate CONTRACT.json
   agent-harness scope   CONTRACT.json --base REF     files changed outside the allowed globs
