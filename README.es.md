@@ -4,9 +4,9 @@
 
 Una comprobación de línea de comandos para equipos que dejan que procesos automáticos cambien un repositorio de Git. Escribes un archivo JSON, el **contrato**, con los archivos que puede tocar una tarea y los comandos que tienen que salir bien. `agent-harness gate` sale con 0 solo si:
 
-1. todo archivo cambiado encaja en los patrones permitidos (**auditoría de alcance**);
+1. todo archivo cambiado desde `--base` encaja en los patrones permitidos (**auditoría de alcance**; sin `--base` solo mira el último commit y lo que aún no tiene commit);
 2. cada comando se ejecutó sobre esta versión exacta y salió bien (**recibos**; el carril `docs` no los pide);
-3. un revisor con un nombre distinto al del proceso aprobó esta versión exacta y ninguno la rechazó (**revisión**; el carril `infra` pide dos aprobaciones).
+3. un revisor con un nombre distinto al del proceso aprobó esta versión exacta y el último voto de ningún revisor es un rechazo (**revisión**; el carril `infra` pide dos aprobaciones).
 
 Un **carril** es el tipo de tarea: `docs`, `code` o `infra` por defecto. Los nombres de los revisores se declaran, no se verifican. Solo biblioteca estándar de Python.
 
@@ -24,7 +24,6 @@ Python 3.8+ y git. Solo biblioteca estándar.
 
 ```sh
 bin/agent-harness validate examples/contract.example.json
-# el contrato va en .harness/ para que la auditoría de alcance no lo cuente como un cambio
 mkdir -p .harness && cp examples/contract.example.json .harness/contract.json
 bin/agent-harness scope   .harness/contract.json --base main
 bin/agent-harness receipt .harness/contract.json
@@ -32,7 +31,7 @@ bin/agent-harness review  .harness/contract.json --reviewer reviewer-b --verdict
 bin/agent-harness gate    .harness/contract.json --base main --lanes examples/lanes.example.json
 ```
 
-El estado se guarda en `.harness/`, dentro del repositorio que se revisa. El arnés deja esa carpeta fuera de sus comprobaciones, pero solo el `.gitignore` de este repositorio la incluye: añádela al tuyo.
+El contrato va en `.harness/` para que la auditoría de alcance no lo cuente como un cambio. El estado se guarda en `.harness/`, dentro del repositorio que se revisa. El arnés deja esa carpeta fuera de sus comprobaciones, pero solo el `.gitignore` de este repositorio la incluye: añádela al tuyo.
 
 ## Límites y modelo de confianza
 

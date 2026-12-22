@@ -6,6 +6,7 @@
   agent-harness receipt CONTRACT.json                run every criterion, store exit code + output hash at HEAD
   agent-harness review  CONTRACT.json --reviewer NAME --verdict approve|reject [--note TEXT]
   agent-harness gate    CONTRACT.json --base REF [--lanes LANES.json]    exit 0 only if everything holds
+scope and gate: default --base is HEAD~1, only the last commit and uncommitted changes.
 Run from the repository (or pass --repo).
 """
 import argparse, json, os, sys

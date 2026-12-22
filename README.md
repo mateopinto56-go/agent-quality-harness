@@ -4,9 +4,9 @@ English | [Español](README.es.md)
 
 A command-line check for teams that let automated workers change a Git repository. You write a JSON file, the **contract**, with the files a task may touch and the commands that must succeed. `agent-harness gate` exits 0 only if:
 
-1. every changed file matches the allowed patterns (**scope audit**);
+1. every file changed since `--base` matches the allowed patterns (**scope audit**; without `--base` it only checks the last commit and uncommitted changes);
 2. every command was run on this exact version and succeeded (**receipts**; the `docs` lane does not ask for them);
-3. a reviewer whose name is not the worker's approved this exact version, and none rejected it (**review**; the `infra` lane needs two approvals).
+3. a reviewer whose name is not the worker's approved this exact version, and no reviewer's latest verdict is a rejection (**review**; the `infra` lane needs two approvals).
 
 A **lane** is the kind of task: `docs`, `code` or `infra` by default. Reviewer names are declared, not verified. Python standard library only.
 
@@ -24,7 +24,6 @@ Python 3.8+ and git. Standard library only.
 
 ```sh
 bin/agent-harness validate examples/contract.example.json
-# the contract goes in .harness/ so that the scope audit does not count it as a change
 mkdir -p .harness && cp examples/contract.example.json .harness/contract.json
 bin/agent-harness scope   .harness/contract.json --base main
 bin/agent-harness receipt .harness/contract.json
@@ -32,7 +31,7 @@ bin/agent-harness review  .harness/contract.json --reviewer reviewer-b --verdict
 bin/agent-harness gate    .harness/contract.json --base main --lanes examples/lanes.example.json
 ```
 
-State is stored in `.harness/` inside the repository being checked. The harness leaves that folder out of its own checks, but only this repository's `.gitignore` lists it: add it to yours.
+The contract goes in `.harness/` so that the scope audit does not count it as a change. State is stored in `.harness/` inside the repository being checked. The harness leaves that folder out of its own checks, but only this repository's `.gitignore` lists it: add it to yours.
 
 ## Limits and trust model
 
