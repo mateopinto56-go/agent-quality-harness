@@ -22,17 +22,25 @@ def state_dir(repo):
     d.mkdir(exist_ok=True)
     return d
 
-def git(repo, *args):
+def git_raw(repo, *args):
+    """Exact git output: no newline translation or stripping, which would garble file names."""
     try:
-        return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=True).stdout.strip()
+        return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, check=True).stdout.decode("utf-8", "surrogateescape")
     except subprocess.CalledProcessError:
         raise ValueError(f"not a git repository (or unknown --base): {repo}") from None
+
+def git(repo, *args):
+    return git_raw(repo, *args).strip()
+
+def git_names(repo, *args):
+    """File names from a git command, NUL-separated (-z) so git never quotes them."""
+    return [f for f in git_raw(repo, *args).split("\0") if f]
 
 def worktree_state(repo):
     """Fingerprint of uncommitted work (tracked diff, staged changes and untracked file contents), ignoring .harness/."""
     h = hashlib.sha256()
-    h.update(git(repo, "diff", "HEAD", "--", ".", ":(exclude).harness").encode("utf-8", "surrogateescape"))
-    for f in sorted(git(repo, "ls-files", "--others", "--exclude-standard", "--", ".", ":(exclude).harness").splitlines()):
+    h.update(git_raw(repo, "diff", "HEAD", "--", ".", ":(exclude).harness").encode("utf-8", "surrogateescape"))
+    for f in sorted(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard", "--", ".", ":(exclude).harness")):
         h.update(f.encode("utf-8", "surrogateescape"))
         try: h.update((Path(repo) / f).read_bytes())
         except OSError: pass
@@ -67,12 +75,13 @@ def validate_lanes(lanes):
 
 def audit_scope(repo, contract, base):
     """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
-    changed = set(git(repo, "diff", "--no-renames", "--name-only", base, "HEAD").splitlines())
-    changed |= set(git(repo, "diff", "--no-renames", "--name-only").splitlines())
-    changed |= set(git(repo, "diff", "--no-renames", "--name-only", "--cached").splitlines())
-    changed |= set(git(repo, "ls-files", "--others", "--exclude-standard").splitlines())
+    changed = set(git_names(repo, "diff", "-z", "--no-renames", "--name-only", base, "HEAD"))
+    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--name-only"))
+    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--name-only", "--cached"))
+    changed |= set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard"))
     changed = {f for f in changed if not f.startswith(".harness/")}
-    return sorted(f for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))
+    # unprintable names are escaped so each one stays on a single line of the report
+    return sorted(f if f.isprintable() else json.dumps(f) for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))
 
 def make_receipts(repo, contract):
     head = git(repo, "rev-parse", "HEAD")

@@ -73,6 +73,27 @@ class Harness(unittest.TestCase):
         r = self.cli("gate")
         self.assertEqual(r.returncode, 1); self.assertIn("stale receipt", r.stdout)
 
+    def test_edit_to_untracked_file_with_unusual_name_invalidates_approval(self):
+        # git quotes the first four in its line output; the rest break on strip(), splitlines() or newline translation
+        for name in ('a"b.py', "a\\b.py", "a\tb.py", "a\nb.py", "a\rb.py", " lead.py", "trail.py ", "a\u2028b.py"):
+            with self.subTest(name=name):
+                self.setUp()
+                c = json.loads(self.contract.read_text()); c["allowed"] = ["*"]; self.contract.write_text(json.dumps(c))
+                f = self.repo / name; f.write_text("x = 1\n")
+                self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+                self.assertEqual(self.cli("gate").returncode, 0)
+                f.write_text("x = 99\n")
+                r = self.cli("gate")
+                self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("stale receipt", r.stdout)
+
+    def test_scope_matches_unusual_names_and_reports_each_on_one_line(self):
+        (self.repo / "src" / 'a"b.py').write_text("x")
+        r = self.cli("scope")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        (self.repo / "a\nb.py").write_text("x")
+        r = self.cli("scope")
+        self.assertEqual(r.returncode, 1); self.assertEqual(r.stdout.splitlines(), ['"a\\nb.py"'])
+
     def test_gate_needs_receipt_and_review(self):
         self.assertEqual(self.cli("gate").returncode, 1)
         self.assertEqual(self.cli("receipt").returncode, 0)
