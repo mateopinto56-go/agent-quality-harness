@@ -6,7 +6,7 @@ A small, dependency-free quality gate for work done by automated coding workers.
 
 1. a **contract** (task, lane, executor, allowed file globs, criteria as shell commands);
 2. a clean **scope audit** (no changed file outside the allowed globs);
-3. **receipts** (each criterion was run at the current commit: exit code and output hash recorded);
+3. **receipts**, in lanes that require them (each criterion was run at the current commit: exit code and output hash recorded). `code` and `infra` do, `docs` does not;
 4. **independent review** (a reviewer different from the executor approved *this* commit);
 5. a **lane gate** (stricter lanes, such as `infra`, need more approvals).
 
@@ -32,15 +32,15 @@ bin/agent-harness review  .harness/contract.json --reviewer reviewer-b --verdict
 bin/agent-harness gate    .harness/contract.json --base main --lanes examples/lanes.example.json
 ```
 
-State is stored in `.harness/` (git-ignored) inside the repository.
+State is stored in `.harness/` inside the repository being checked. The harness leaves that folder out of its own checks, but only this repository's `.gitignore` lists it: add it to yours.
 
 ## Limits and trust model
 
 - This is a **process check, not a security boundary.** Reviewer identity is **declared** (the `--reviewer` name is whatever the caller passes); nothing authenticates it.
-- `.harness/` holds receipts and verdicts as plain JSON. **Anyone with write access can edit it.** For stronger guarantees keep it outside the worker's reach (separate user, read-only mount) or sign the files.
+- `.harness/` holds receipts and verdicts as plain JSON. **Anyone with write access can edit it.** For stronger guarantees keep it outside the worker's reach (separate user, read-only mount). The folder is always `.harness/` at the repository root, and the harness does not check signatures: if you sign the files, verify them yourself before the gate.
 - Criteria are **executed with `shell=True`** from the contract. Only run contracts you trust, and never build a contract from untrusted input.
-- Scope audit covers committed changes since `--base`, unstaged and staged changes, and untracked files (not ignored ones).
-- A receipt or approval is **invalidated by any change**, including **uncommitted** edits: the harness stores the commit plus a fingerprint of the working tree and compares both at the gate.
+- Scope audit covers committed changes since `--base`, unstaged and staged changes, and untracked files (not ignored ones). In the allowed globs `*` also matches `/`, so `src/*` covers every subfolder of `src`.
+- A receipt or approval is **invalidated by a new commit or by an uncommitted edit**, staged or not, to tracked or untracked files, including those inside submodules and nested repositories (not checked: ignored files, files marked `assume-unchanged` or `skip-worktree`, and what is only staged inside a submodule or nested repository): the harness stores the commit plus a fingerprint of the working tree and index and compares both at the gate.
 
 ## Tests
 

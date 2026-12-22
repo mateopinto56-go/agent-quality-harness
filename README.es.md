@@ -6,7 +6,7 @@ Una puerta de calidad pequeña y sin dependencias para el trabajo de procesos au
 
 1. un **contrato** (tarea, carril, ejecutor, patrones de archivos permitidos, criterios como comandos de shell);
 2. una **auditoría de alcance** limpia (ningún archivo cambiado fuera de lo permitido);
-3. **recibos** (cada criterio se ejecutó en el commit actual: se guardan el código de salida y el hash de la salida);
+3. **recibos**, en los carriles que los exigen (cada criterio se ejecutó en el commit actual: se guardan el código de salida y el hash de la salida). `code` e `infra` los piden, `docs` no;
 4. **revisión independiente** (un revisor distinto del ejecutor aprobó *este* commit);
 5. una **puerta por carril** (los carriles más estrictos, como `infra`, piden más aprobaciones).
 
@@ -32,15 +32,15 @@ bin/agent-harness review  .harness/contract.json --reviewer reviewer-b --verdict
 bin/agent-harness gate    .harness/contract.json --base main --lanes examples/lanes.example.json
 ```
 
-El estado se guarda en `.harness/` (ignorado por git) dentro del repositorio.
+El estado se guarda en `.harness/`, dentro del repositorio que se revisa. El arnés deja esa carpeta fuera de sus comprobaciones, pero solo el `.gitignore` de este repositorio la incluye: añádela al tuyo.
 
 ## Límites y modelo de confianza
 
 - Es una **comprobación de proceso, no una frontera de seguridad.** La identidad del revisor es **declarada** (el nombre de `--reviewer` es lo que pase quien llama); nada la autentica.
-- `.harness/` guarda recibos y veredictos como JSON simple. **Cualquiera con permiso de escritura puede editarlo.** Para más garantías, déjalo fuera del alcance del proceso que trabaja (otro usuario, montaje de solo lectura) o firma los archivos.
+- `.harness/` guarda recibos y veredictos como JSON simple. **Cualquiera con permiso de escritura puede editarlo.** Para más garantías, déjalo fuera del alcance del proceso que trabaja (otro usuario, montaje de solo lectura). La carpeta es siempre `.harness/` en la raíz del repositorio y el arnés no comprueba firmas: si firmas los archivos, verifícalos tú antes de la puerta.
 - Los criterios se **ejecutan con `shell=True`** desde el contrato. Ejecuta solo contratos de confianza y nunca construyas un contrato con datos no confiables.
-- La auditoría de alcance cubre los cambios confirmados desde `--base`, los cambios sin preparar y preparados, y los archivos sin seguimiento (no los ignorados).
-- Un recibo o una aprobación se **invalida con cualquier cambio**, también con ediciones **sin commit**: el arnés guarda el commit y una huella del árbol de trabajo y compara ambos en la puerta.
+- La auditoría de alcance cubre los cambios confirmados desde `--base`, los cambios sin preparar y preparados, y los archivos sin seguimiento (no los ignorados). En los patrones permitidos `*` también incluye `/`, así que `src/*` cubre todas las subcarpetas de `src`.
+- Un recibo o una aprobación se **invalida con un commit nuevo o con una edición sin commit**, esté o no en el índice, en archivos con o sin seguimiento, también dentro de submódulos y repositorios anidados (no se miran los ignorados, los marcados `assume-unchanged` o `skip-worktree`, ni lo que solo está en el índice de un submódulo o repositorio anidado): el arnés guarda el commit y una huella del árbol de trabajo y del índice y compara ambos en la puerta.
 
 ## Pruebas
 
