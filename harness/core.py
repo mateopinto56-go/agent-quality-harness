@@ -113,10 +113,16 @@ def validate_lanes(lanes):
             raise ValueError(f"lane {name}: receipts must be true or false")
 
 def audit_scope(repo, contract, base):
-    """Changed files (committed since base, plus working tree) that fall outside the contract's globs."""
-    changed = set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only", base, "HEAD"))
-    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only"))
-    changed |= set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only", "--cached"))
+    """Changed files (committed since the branch point with base, plus working tree) that fall outside the contract's globs."""
+    diff = lambda *what: set(git_names(repo, "diff", "-z", "--no-renames", "--ignore-submodules=untracked", "--name-only", *what))
+    changed = diff(base, "HEAD")
+    # base may have moved on: leave out what HEAD has exactly as at every branch point (there can be several).
+    # A shallow clone may name the wrong branch point and hide a change, so there base itself is the reference.
+    if git(repo, "rev-parse", "--is-shallow-repository") == "false":
+        try: points = git(repo, "merge-base", "--all", base, "HEAD").split()
+        except ValueError: points = []  # unrelated history, or base is a tree
+        if points: changed &= set().union(*(diff(p, "HEAD") for p in points))
+    changed |= diff() | diff("--cached")
     changed |= set(git_names(repo, "ls-files", "-z", "--others", "--exclude-standard"))
     changed = {f for f in changed if not f.startswith(".harness/")}
     # unprintable names are escaped so each one stays on a single line of the report

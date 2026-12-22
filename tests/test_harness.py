@@ -1,4 +1,4 @@
-import hashlib, json, os, subprocess, sys, tempfile, unittest
+import hashlib, json, os, subprocess, sys, tempfile, unittest, unittest.mock
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin" / "agent-harness"
@@ -241,6 +241,91 @@ class Harness(unittest.TestCase):
             self.cli("review", "--reviewer", name, "--verdict", "approve")
         r = self.cli("gate")
         self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("has 1", r.stdout)
+
+    def add(self, name, text="x\n"):
+        (self.repo / name).write_text(text); self.git("add", name)
+        r = self.git("commit", "-qm", name)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def assert_scope(self, base, *outside, repo=None):
+        r = sh(sys.executable, BIN, "scope", self.contract, "--repo", repo or self.repo, "--base", base)
+        self.assertEqual(r.stdout.splitlines(), list(outside) or ["in scope"], r.stderr)
+        self.assertEqual(r.returncode, 1 if outside else 0)
+
+    def shallow_clone(self, depth):
+        clone = Path(tempfile.mkdtemp()) / "clone"
+        r = sh("git", "clone", "-q", "--depth", depth, "--no-single-branch", "--branch", "work", self.repo.as_uri(), clone)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return clone
+
+    def test_scope_ignores_what_the_base_gained_after_the_branch_point(self):
+        self.git("branch", "work"); self.add("theirs.txt")
+        self.git("checkout", "-q", "work"); self.add("src/mine.py")
+        self.assert_scope("main")
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        r = sh(sys.executable, BIN, "gate", self.contract, "--repo", self.repo, "--base", "main")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.add("mine.txt")
+        self.assert_scope("main", "mine.txt")
+
+    def test_scope_after_merging_the_base_into_the_branch(self):
+        self.git("branch", "work"); self.add("theirs.txt")
+        self.git("checkout", "-q", "work"); self.add("src/mine.py")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.git("checkout", "-q", "main"); self.add("theirs.txt", "newer\n"); self.git("checkout", "-q", "work")
+        self.assert_scope("main")
+        self.git("merge", "-q", "--no-commit", "main"); (self.repo / "theirs.txt").write_text("lost in the merge\n")
+        self.git("commit", "-qam", "merge main")
+        self.assert_scope("main", "theirs.txt")
+
+    def test_scope_sees_a_change_dropped_by_a_merge_with_several_branch_points(self):
+        for newest in ("other", "work"):  # git merge-base alone names the newest one
+            with self.subTest(newest):
+                self.git("checkout", "-q", "-B", "work", "main"); self.git("checkout", "-q", "-B", "other", "main")
+                for branch, name in (("other", newest + ".txt"), ("work", f"src/{newest}.py")):
+                    self.git("checkout", "-q", branch)
+                    with unittest.mock.patch.dict(os.environ, GIT_COMMITTER_DATE=f"{2030 if branch == newest else 2029}-01-01T00:00:00Z"):
+                        self.add(name)
+                    self.git("tag", "-f", branch + "-point")
+                self.git("merge", "-q", "--no-commit", "other-point"); self.git("rm", "-qf", newest + ".txt")
+                self.git("commit", "-qm", "merge, dropping their file")
+                self.git("checkout", "-q", "other"); self.git("merge", "-q", "--no-edit", "work-point")
+                self.git("checkout", "-q", "work")
+                self.assertEqual(len(self.git("merge-base", "--all", "other", "work").stdout.split()), 2)
+                self.assert_scope("other", newest + ".txt")
+
+    def test_scope_without_a_common_ancestor_compares_with_the_base(self):
+        self.git("checkout", "-qb", "work"); self.add("src/mine.py")
+        with self.subTest("shallow clone"):
+            clone = self.shallow_clone(1)
+            self.assertNotEqual(sh("git", "merge-base", "origin/main", "HEAD", cwd=clone).returncode, 0)
+            self.assert_scope("origin/main", repo=clone)
+        empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+        with self.subTest("empty tree"):
+            self.assert_scope(empty_tree)
+        self.add("mine.txt")
+        with self.subTest("empty tree, file outside"):
+            self.assert_scope(empty_tree, "mine.txt")
+        with self.subTest("shallow clone, file outside"):
+            self.assert_scope("origin/main", "mine.txt", repo=self.shallow_clone(1))
+
+    def test_scope_in_a_shallow_clone_that_misses_the_real_branch_point(self):
+        self.add("x.txt", "1\n"); self.git("branch", "side")
+        self.add("x.txt", "2\n"); self.git("checkout", "-qb", "work")
+        self.add("x.txt", "1\n")  # undoes a change of main
+        for i in range(3): self.add(f"src/{i}.py")
+        self.git("checkout", "-q", "side"); self.add("src/side.py")
+        self.git("checkout", "-q", "work"); self.git("merge", "-q", "--no-edit", "side")
+        self.assert_scope("main", "x.txt")
+        clone = self.shallow_clone(4)
+        old = sh("git", "rev-parse", "side~1", cwd=self.repo).stdout
+        self.assertEqual(sh("git", "merge-base", "--all", "origin/main", "HEAD", cwd=clone).stdout, old)
+        self.assert_scope("origin/main", "x.txt", repo=clone)
+
+    def test_unknown_base_is_an_error(self):
+        for cmd in ("scope", "gate"):
+            r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", "no-such-ref")
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertIn("unknown --base", r.stdout)
 
     def approve(self):
         c = json.loads(self.contract.read_text()); c["allowed"] = ["*"]; self.contract.write_text(json.dumps(c))
