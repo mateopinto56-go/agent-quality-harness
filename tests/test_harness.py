@@ -540,6 +540,25 @@ class Harness(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("no file lock", r.stderr)
         self.assertEqual(self.cli("gate").stdout, "gate passed\n")
 
+    def test_contract_change_invalidates_approval_but_not_rejection(self):
+        base = json.loads(self.contract.read_text())
+        self.contract = Path(tempfile.mkdtemp()) / "c.json"  # outside the repository, where the fingerprint cannot see it
+        def write(**k): self.contract.write_text(json.dumps({**base, **k}))
+        write(); (self.repo / "other.txt").write_text("x"); (self.repo / "contract.json").unlink()
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(self.cli("gate").stdout, "out of scope: other.txt\n")
+        write(allowed=["*"])
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("has 0 (1 more for another version of the contract)", r.stdout)
+        self.cli("review", "--reviewer", "rev-c", "--verdict", "reject"); write(allowed=["*", "x"])
+        self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(self.cli("gate").stdout, "a reviewer rejected this version\n")
+        write(allowed=["*"], executor="rev-c")
+        self.assertIn("a reviewer rejected this version", self.cli("gate").stdout)
+        write(allowed=["*"]); self.cli("review", "--reviewer", "rev-c", "--verdict", "approve")  # withdraws the rejection
+        write(allowed=["*"], executor="rev-c"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(self.cli("gate").stdout, "gate passed\n")
+
 
 if __name__ == "__main__":
     unittest.main()

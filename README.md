@@ -10,7 +10,7 @@ A command-line check for teams that let automated workers change a Git repositor
 
 A **lane** is the kind of task: `docs`, `code` or `infra` by default. Reviewer names are declared, not verified. Python standard library only.
 
-Any new commit invalidates earlier receipts and approvals.
+Any new commit invalidates earlier receipts and approvals. Any change to the contract invalidates earlier approvals, also those recorded by versions that did not store the contract, but does not withdraw a rejection unless it renames the task. A new commit or an uncommitted edit does withdraw it, and then new approvals are needed.
 
 ## Install
 

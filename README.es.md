@@ -10,7 +10,7 @@ Una comprobación de línea de comandos para equipos que dejan que procesos auto
 
 Un **carril** es el tipo de tarea: `docs`, `code` o `infra` por defecto. Los nombres de los revisores se declaran, no se verifican. Solo biblioteca estándar de Python.
 
-Cualquier commit nuevo invalida los recibos y aprobaciones anteriores.
+Cualquier commit nuevo invalida los recibos y aprobaciones anteriores. Cualquier cambio en el contrato invalida las aprobaciones anteriores, también las que registraron versiones que no guardaban el contrato, pero no retira un rechazo, salvo que cambie el nombre de la tarea. Un commit nuevo o una edición sin commit sí lo retiran, y entonces hacen falta aprobaciones nuevas.
 
 ## Instalación
 

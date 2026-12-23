@@ -149,6 +149,9 @@ def make_receipts(repo, contract):
     path.write_text(json.dumps(receipts, indent=2))
     return receipts
 
+def contract_state(contract):
+    return hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
+
 def _who(name):
     return name.strip().casefold()
 
@@ -170,7 +173,8 @@ def add_verdict(repo, contract, reviewer, verdict, note=""):
         print("note: no file lock here, so record reviews one at a time", file=sys.stderr)
     try:
         items = json.loads(path.read_text()) if path.exists() else []
-        items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state, "time": time.time()})
+        items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state,
+                      "contract": contract_state(contract), "time": time.time()})
         path.write_text(json.dumps(items, indent=2))
     except OSError as e:
         raise ValueError(f"cannot record the verdict in {path}: {e.strerror}") from None
@@ -203,9 +207,13 @@ def gate(repo, contract, base, lanes=None):
     latest = {}
     for v in verdicts:
         who = _who(str(v.get("reviewer") or ""))
-        if who and who != _who(contract["executor"]): latest[who] = v["verdict"]
-    if "reject" in latest.values(): problems.append("a reviewer rejected this version")
-    approvals = sum(1 for v in latest.values() if v == "approve")
+        if who: latest[who] = v
+    # a change to the contract, even of the executor, does not withdraw a rejection; an approval only counts for the contract reviewed
+    if any(v["verdict"] == "reject" for v in latest.values()): problems.append("a reviewer rejected this version")
+    approved = [v.get("contract") == contract_state(contract) for who, v in latest.items()
+                if v["verdict"] == "approve" and who != _who(contract["executor"])]
+    approvals = sum(approved)
     if approvals < lane["reviewers"]:
-        problems.append(f"needs {lane['reviewers']} independent approval(s) at this version, has {approvals}")
+        problems.append(f"needs {lane['reviewers']} independent approval(s) at this version, has {approvals}"
+                        + (f" ({len(approved) - approvals} more for another version of the contract)" if approvals < len(approved) else ""))
     return problems
