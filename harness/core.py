@@ -28,8 +28,8 @@ def git_raw(repo, *args):
     """Exact git output: no newline translation or stripping, which would garble file names."""
     try:
         r = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(repo), *args], capture_output=True, check=True)
-    except subprocess.CalledProcessError:
-        raise ValueError(f"not a git repository (or unknown --base): {repo}") from None
+    except subprocess.CalledProcessError as e:
+        raise ValueError(f"not a git repository (or unknown --base): {repo}\n{e.stderr.decode('utf-8', 'replace')}".rstrip()) from None
     if args[0] == "ls-files" and r.stderr:  # it skips a folder it cannot open, warns and still exits 0
         raise ValueError(f"cannot list every file in {repo}: {r.stderr.decode('utf-8', 'replace').strip()}")
     return r.stdout.decode("utf-8", "surrogateescape")

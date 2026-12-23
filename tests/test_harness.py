@@ -571,6 +571,10 @@ class Harness(unittest.TestCase):
             (self.repo / "app" / d).mkdir(parents=True); (self.repo / "app" / d / "page.tsx").write_text("x")
         self.assert_scope("HEAD~1", "app/x/page.tsx")
 
+    def test_git_error_is_shown(self):
+        r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo, "--base", "gone")
+        self.assertEqual(r.returncode, 2); self.assertIn("fatal:", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
