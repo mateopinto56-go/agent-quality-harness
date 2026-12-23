@@ -565,6 +565,12 @@ class Harness(unittest.TestCase):
         (spaced / "other.txt").write_text("x")
         self.assert_scope("HEAD~1", "other.txt", repo=spaced)
 
+    def test_brackets_in_a_glob_also_match_a_folder_with_that_name(self):
+        c = json.loads(self.contract.read_text()); c["allowed"] += ["app/[id]/*"]; self.contract.write_text(json.dumps(c))
+        for d in ("[id]", "i", "x"):
+            (self.repo / "app" / d).mkdir(parents=True); (self.repo / "app" / d / "page.tsx").write_text("x")
+        self.assert_scope("HEAD~1", "app/x/page.tsx")
+
 
 if __name__ == "__main__":
     unittest.main()

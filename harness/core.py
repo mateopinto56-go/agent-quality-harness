@@ -134,8 +134,10 @@ def audit_scope(repo, contract, base):
     if not committed:
         print(f"note: no committed changes since {name}, only uncommitted changes were checked; "
               "if the work has commits, pass as --base the commit it started from", file=sys.stderr)
+    # app/[id]/* also means the folder called [id], not only app/i/ and app/d/
+    globs = contract["allowed"] + [g.replace("[", "[[]") for g in contract["allowed"]]
     # unprintable names are escaped so each one stays on a single line of the report
-    return sorted(f if f.isprintable() else json.dumps(f) for f in changed if not any(fnmatch.fnmatch(f, g) for g in contract["allowed"]))
+    return sorted(f if f.isprintable() else json.dumps(f) for f in changed if not any(fnmatch.fnmatch(f, g) for g in globs))
 
 def make_receipts(repo, contract):
     head = git(repo, "rev-parse", "HEAD")
