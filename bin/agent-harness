@@ -25,6 +25,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == "review" and (a.reviewer is None or a.verdict is None):
         ap.error("review needs --reviewer NAME and --verdict approve|reject")
+    if a.cmd == "gate" and a.lanes == "":
+        ap.error("--lanes needs a file name, got an empty value")
     if a.cmd in ("scope", "gate") and not a.base:
         ap.error(f"{a.cmd} needs --base REF, the commit the work started from or the branch it left (not the branch you are on; HEAD~1 only checks the last commit)")
     c = core.load_json(a.contract)

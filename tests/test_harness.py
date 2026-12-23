@@ -211,6 +211,13 @@ class Harness(unittest.TestCase):
         self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertEqual(self.cli("gate", "--lanes", example).returncode, 0)
 
+    def test_gate_rejects_empty_lanes_value(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(self.cli("gate").returncode, 0)  # the default lanes would let it pass
+        r = self.cli("gate", "--lanes", "")  # what --lanes "$LANES" becomes when LANES is empty
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertNotIn("gate passed", r.stdout)
+        self.assertIn("--lanes", r.stderr.splitlines()[-1])
+
     def test_missing_files_and_non_git_repo_are_clean_errors(self):
         plain = Path(tempfile.mkdtemp())  # a temporary directory, not inside any git repository
         runs = {
