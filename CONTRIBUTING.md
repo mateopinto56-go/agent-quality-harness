@@ -4,7 +4,7 @@ Thanks for your interest in improving agent-quality-harness. Small, focused chan
 
 ## Requirements
 
-- Python 3.8 or newer (CI uses 3.12)
+- Python 3.8 or newer (CI uses 3.8 and 3.12)
 - Git
 - Bash
 

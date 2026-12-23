@@ -7,4 +7,4 @@ authors:
     given-names: "Mateo"
 repository-code: "https://github.com/mateopinto56-go/agent-quality-harness"
 license: "MIT"
-version: "0.2.0"
+version: "0.3.0"
