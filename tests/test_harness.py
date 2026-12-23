@@ -505,6 +505,41 @@ class Harness(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD:sub").stdout, sh("git", "rev-parse", "HEAD", cwd=module).stdout)
         with self.subTest("commit"): assert_reported()
 
+    @unittest.skipIf(os.name == "nt", "no file lock on Windows")
+    def test_two_reviews_at_once_are_both_kept(self):
+        self.cli("receipt")
+        # the first review stops between reading and writing the verdicts, and the second one starts there
+        slow = ("import json, runpy, sys, time\nreal = json.dumps\n"
+                "def dumps(*a, **k):\n    if 'indent' in k: print('read', flush=True); time.sleep(2)\n    return real(*a, **k)\n"
+                "json.dumps = dumps; sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n")
+        first = subprocess.Popen([sys.executable, "-c", slow, str(BIN), "review", str(self.contract), "--repo", str(self.repo),
+                                  "--reviewer", "rev-a", "--verdict", "approve"], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(first.stdout.readline(), "read\n")
+        second = self.cli("review", "--reviewer", "rev-b", "--verdict", "reject")
+        first.communicate(timeout=30)
+        self.assertEqual((first.returncode, second.returncode), (0, 0))
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("a reviewer rejected this version", r.stdout)
+
+    def test_emptied_verdicts_file_stops_the_review(self):
+        self.cli("review", "--reviewer", "rev-a", "--verdict", "reject")
+        (self.repo / ".harness" / "t1.verdicts.json").write_text("")  # a write cut short: the rejection is gone
+        self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 2)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs folder permissions")
+    def test_review_is_recorded_where_no_new_file_fits_or_there_is_no_lock(self):
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-a", "--verdict", "approve")
+        (self.repo / ".harness").chmod(0o555)
+        r = self.cli("review", "--reviewer", "rev-b", "--verdict", "reject")
+        (self.repo / ".harness").chmod(0o755)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("rejected", self.cli("gate").stdout)
+        nolock = Path(tempfile.mkdtemp())  # stands for a disk whose flock fails
+        (nolock / "sitecustomize.py").write_text("import fcntl\ndef f(*a): raise OSError(95, 'not supported')\nfcntl.flock = f\n")
+        with unittest.mock.patch.dict(os.environ, PYTHONPATH=str(nolock)):
+            r = self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("no file lock", r.stderr)
+        self.assertEqual(self.cli("gate").stdout, "gate passed\n")
+
 
 if __name__ == "__main__":
     unittest.main()

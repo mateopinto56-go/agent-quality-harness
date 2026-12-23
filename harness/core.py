@@ -1,6 +1,8 @@
 """Quality harness for automated coding workers: contract -> scope audit -> receipts -> independent review -> gate."""
 import fnmatch, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
+try: import fcntl
+except ImportError: fcntl = None  # Windows
 
 REQUIRED = ["task", "lane", "executor", "allowed", "criteria"]
 DEFAULT_LANES = {
@@ -159,9 +161,21 @@ def add_verdict(repo, contract, reviewer, verdict, note=""):
         raise ValueError("verdict must be approve or reject")
     head, state = git(repo, "rev-parse", "HEAD"), worktree_state(repo)  # fail on a non-git --repo before creating .harness/
     path = state_dir(repo) / f"{contract['task']}.verdicts.json"
-    items = json.loads(path.read_text()) if path.exists() else []
-    items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state, "time": time.time()})
-    path.write_text(json.dumps(items, indent=2))
+    # two reviews at once would each write back only their own verdict, so the folder is locked from the read to the write
+    lock = None
+    try:
+        lock = os.open(path.parent, os.O_RDONLY)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except (OSError, AttributeError):  # a disk without file locks, or Windows
+        print("note: no file lock here, so record reviews one at a time", file=sys.stderr)
+    try:
+        items = json.loads(path.read_text()) if path.exists() else []
+        items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state, "time": time.time()})
+        path.write_text(json.dumps(items, indent=2))
+    except OSError as e:
+        raise ValueError(f"cannot record the verdict in {path}: {e.strerror}") from None
+    finally:
+        if lock is not None: os.close(lock)
 
 def gate(repo, contract, base, lanes=None):
     """Return a list of reasons the work cannot pass. Empty list means it passes."""
