@@ -559,6 +559,12 @@ class Harness(unittest.TestCase):
         write(allowed=["*"], executor="rev-c"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertEqual(self.cli("gate").stdout, "gate passed\n")
 
+    @unittest.skipIf(os.name == "nt", "Windows drops a final space in folder names")
+    def test_repository_folder_ending_in_a_space_is_not_taken_for_its_neighbour(self):
+        spaced = Path(str(self.repo) + " "); sh("cp", "-R", self.repo, spaced)
+        (spaced / "other.txt").write_text("x")
+        self.assert_scope("HEAD~1", "other.txt", repo=spaced)
+
 
 if __name__ == "__main__":
     unittest.main()
