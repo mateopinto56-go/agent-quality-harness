@@ -582,6 +582,88 @@ class Harness(unittest.TestCase):
         r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo, "--base", "gone")
         self.assertEqual(r.returncode, 2); self.assertIn("fatal:", r.stdout)
 
+    def rejected(self):
+        """A recorded rejection with a long note: the file, and its content."""
+        self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "reject", "--note", "n" * 3000)
+        vp = self.repo / ".harness" / "t1.verdicts.json"
+        return vp, vp.read_bytes()
+
+    def reviewers(self, vp):
+        return [v["reviewer"] for v in json.loads(vp.read_text())]
+
+    @unittest.skipIf(os.name == "nt", "no file size limit on Windows")
+    def test_review_that_does_not_fit_keeps_earlier_verdicts(self):
+        import resource
+        vp, before = self.rejected()
+        for room in (0, 1, 100):  # the write stops there, like on a full disk; -B keeps the limit away from bytecode files
+            r = subprocess.run([sys.executable, "-B", str(BIN), "review", str(self.contract), "--repo", str(self.repo),
+                                "--reviewer", "rev-c", "--verdict", "approve"], capture_output=True, text=True,
+                               preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (len(before) + room,) * 2))
+            self.assertEqual(vp.read_bytes(), before, room)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertTrue(r.stdout.startswith("error: cannot record"), r.stdout)
+        self.assertIn("rejected", self.cli("gate").stdout)
+
+    @unittest.skipIf(os.name == "nt", "no SIGKILL on Windows")
+    def test_review_killed_at_any_step_keeps_earlier_verdicts(self):
+        vp, before = self.rejected()
+        # kills the review just before or after its n-th file operation since it took the lock
+        killer = ("import os, runpy, signal, sys\nleft, inside = int(sys.argv[1]), 0\nsys.argv = sys.argv[2:]\n"
+                  "def hook(frame, event, arg):\n    global left, inside\n"
+                  "    if event == 'c_return' and arg.__name__ == 'flock': inside = 1\n"
+                  "    if inside and event in ('c_call', 'c_return') and arg.__name__ in ('open', 'write', 'truncate', 'replace', 'rename'):\n"
+                  "        left -= 1\n        if left == 0: os.kill(os.getpid(), signal.SIGKILL)\n"
+                  "sys.setprofile(hook); runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        for n in range(1, 200):
+            vp.write_bytes(before)
+            r = sh(sys.executable, "-c", killer, n, BIN, "review", self.contract, "--repo", self.repo, "--reviewer", "rev-c", "--verdict", "approve")
+            if r.returncode == 0: break
+            self.assertEqual(r.returncode, -9, r.stderr)
+            self.assertNotEqual(self.cli("gate").returncode, 0)
+            r = self.cli("review", "--reviewer", "rev-d", "--verdict", "approve")
+            self.assertEqual(r.returncode, 0, f"step {n}: {r.stdout}"); self.assertIn(self.reviewers(vp), (["rev-b", "rev-d"], ["rev-b", "rev-c", "rev-d"]))
+            self.assertIn("rejected", self.cli("gate").stdout, f"step {n}")
+        self.assertGreater(n, 6); self.assertEqual(self.reviewers(vp), ["rev-b", "rev-c"])
+
+    def test_half_written_verdict_stops_the_gate_until_the_next_review(self):
+        vp, before = self.rejected()
+        self.cli("review", "--reviewer", "rev-c", "--verdict", "approve")
+        tail = vp.read_bytes()[len(before):]
+        for cut in (1, 5, len(tail) // 2, len(tail)):
+            vp.write_bytes(before + tail[:cut])
+            blank = not tail[:cut].strip()
+            r = self.cli("gate")
+            self.assertEqual(r.returncode, 1 if blank else 2, r.stdout)
+            r = self.cli("review", "--reviewer", "rev-d", "--verdict", "approve")
+            self.assertEqual(r.returncode, 0, r.stdout); self.assertEqual("cut short" in r.stderr, not blank)
+            self.assertEqual(self.reviewers(vp), ["rev-b", "rev-d"])
+        for other in (b"[]", b"x", b"]"):  # not left by a review: nothing is dropped
+            vp.write_bytes(before + other)
+            self.assertEqual(self.cli("review", "--reviewer", "rev-d", "--verdict", "approve").returncode, 2)
+            self.assertEqual(vp.read_bytes(), before + other)
+
+    @unittest.skipIf(os.name == "nt", "no owner or group on Windows")
+    def test_review_keeps_the_file_its_owner_group_and_permissions(self):
+        vp, _ = self.rejected()
+        for gid in os.getgroups():  # a group of ours that is not the one new files get
+            try: os.chown(vp, -1, gid)
+            except OSError: continue
+            if gid != (self.repo / "src" / "a.py").stat().st_gid: break
+        vp.chmod(0o660)
+        what = lambda s: (s.st_ino, s.st_uid, s.st_gid, s.st_mode)
+        before = what(vp.stat())
+        # chown is simulated: the review must neither need it nor call it, whoever runs it
+        fake = Path(tempfile.mkdtemp())
+        (fake / "sitecustomize.py").write_text("import os\ndef no(*a, **k): raise SystemExit('changed the file or its owner')\n"
+                                               "os.chown = os.chmod = os.replace = os.rename = no\n")
+        with unittest.mock.patch.dict(os.environ, PYTHONPATH=str(fake)):
+            r = self.cli("review", "--reviewer", "rev-c", "--verdict", "approve")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertEqual(what(vp.stat()), before)
+        self.assertEqual(self.reviewers(vp), ["rev-b", "rev-c"])
+        vp.chmod(0o444)
+        if not os.access(vp, os.W_OK):  # not running as root
+            self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 2)
+            self.assertIn("rejected", self.cli("gate").stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

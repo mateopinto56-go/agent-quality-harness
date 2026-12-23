@@ -1,5 +1,5 @@
 """Quality harness for automated coding workers: contract -> scope audit -> receipts -> independent review -> gate."""
-import fnmatch, hashlib, json, os, re, subprocess, sys, time
+import errno, fnmatch, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 try: import fcntl
 except ImportError: fcntl = None  # Windows
@@ -157,6 +157,26 @@ def contract_state(contract):
 def _who(name):
     return name.strip().casefold()
 
+def append_item(path, item):
+    """Add item to the JSON list in path so that a write cut short at any point keeps the earlier items.
+
+    The item goes after the closing bracket, and then that one byte becomes a comma. The file is never
+    replaced, so its owner, group, permissions and links stay as they are."""
+    with open(path, "r+b", buffering=0) as f:
+        text = f.read().decode("latin-1")  # one character per byte, so positions are file offsets
+        items, end = json.JSONDecoder().raw_decode(text, len(text) - len(text.lstrip()))
+        rest = text[end:].strip()
+        if not isinstance(items, list) or rest and not rest.startswith("{"):
+            raise ValueError(f"{path} is not a list of verdicts")
+        if rest: print("note: dropped a verdict that was cut short while it was being recorded", file=sys.stderr)
+        new = json.dumps([item], indent=2)[1:].encode()
+        try:
+            f.truncate(end); f.seek(end)
+            if f.write(new) != len(new): raise OSError(errno.ENOSPC, "the disk or the file size limit is full")
+            f.seek(end - 1); f.write(b"," if items else b" ")
+        except OSError:
+            f.truncate(end); raise
+
 def add_verdict(repo, contract, reviewer, verdict, note=""):
     if not (isinstance(reviewer, str) and reviewer.strip()):
         raise ValueError("a reviewer name is required")
@@ -174,10 +194,9 @@ def add_verdict(repo, contract, reviewer, verdict, note=""):
     except (OSError, AttributeError):  # a disk without file locks, or Windows
         print("note: no file lock here, so record reviews one at a time", file=sys.stderr)
     try:
-        items = json.loads(path.read_text()) if path.exists() else []
-        items.append({"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state,
-                      "contract": contract_state(contract), "time": time.time()})
-        path.write_text(json.dumps(items, indent=2))
+        if not path.exists(): path.write_text("[]")
+        append_item(path, {"reviewer": reviewer, "verdict": verdict, "note": note, "head": head, "state": state,
+                           "contract": contract_state(contract), "time": time.time()})
     except OSError as e:
         raise ValueError(f"cannot record the verdict in {path}: {e.strerror}") from None
     finally:
