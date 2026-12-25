@@ -29,7 +29,8 @@ class Harness(unittest.TestCase):
 
     def test_validate_rejects_incomplete(self):
         bad = self.repo / "bad.json"; bad.write_text("{}")
-        self.assertEqual(sh(sys.executable, BIN, "validate", bad).returncode, 1)
+        r = sh(sys.executable, BIN, "validate", bad)
+        self.assertEqual(r.returncode, 1); self.assertIn("missing field: task", r.stdout)
 
     def test_scope_detects_outside_file(self):
         (self.repo / "other.txt").write_text("x")
@@ -95,7 +96,7 @@ class Harness(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertEqual(r.stdout.splitlines(), ['"a\\nb.py"'])
 
     def test_gate_needs_receipt_and_review(self):
-        self.assertEqual(self.cli("gate").returncode, 1)
+        r = self.cli("gate"); self.assertEqual(r.returncode, 1); self.assertIn("no receipt: true", r.stdout)
         self.assertEqual(self.cli("receipt").returncode, 0)
         self.assertEqual(self.cli("gate").returncode, 1)  # still no reviewer
         self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 0)
@@ -113,6 +114,10 @@ class Harness(unittest.TestCase):
     def test_reject_blocks(self):
         self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "reject")
         self.assertIn("rejected", self.cli("gate").stdout)
+
+    def test_a_misspelled_verdict_is_an_error(self):
+        r = self.cli("review", "--reviewer", "rev-b", "--verdict", "rejected")
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("verdict must be approve or reject", r.stdout)
 
     def test_failed_criterion_blocks(self):
         c = json.loads(self.contract.read_text()); c["criteria"] = ["false"]; self.contract.write_text(json.dumps(c))
@@ -199,7 +204,7 @@ class Harness(unittest.TestCase):
 
     def test_gate_rejects_malformed_lanes_file(self):
         bad = [{"code": {}}, {"code": {"receipts": False}}, {"code": {"reviewers": "1", "receipts": False}},
-               {"code": {"reviewers": 0, "receipts": False}}, {}, [], {"code": 5}]
+               {"code": {"reviewers": 0, "receipts": False}}, {}, [], {"code": 5}, {"code": {"reviewers": 1, "receipts": None}}]
         lanes = Path(tempfile.mkdtemp()) / "lanes.json"  # outside the repo, so it is not an out-of-scope file
         for content in bad:
             lanes.write_text(json.dumps(content))
@@ -210,6 +215,13 @@ class Harness(unittest.TestCase):
         example = Path(__file__).resolve().parent.parent / "examples" / "lanes.example.json"
         self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
         self.assertEqual(self.cli("gate", "--lanes", example).returncode, 0)
+        lanes.write_text(json.dumps({"code": {"reviewers": 2, "receipts": True}}))  # stricter than the default lanes
+        r = self.cli("gate", "--lanes", lanes); self.assertEqual(r.returncode, 1); self.assertIn("needs 2", r.stdout)
+
+    def test_an_unknown_lane_does_not_pass(self):
+        c = json.loads(self.contract.read_text()); c["lane"] = "cdoe"; self.contract.write_text(json.dumps(c))
+        r = self.cli("gate")
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("unknown lane: cdoe", r.stdout)
 
     def test_gate_rejects_empty_lanes_value(self):
         self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "approve")
@@ -231,6 +243,14 @@ class Harness(unittest.TestCase):
             self.assertNotIn("Traceback", r.stderr, name)
             self.assertTrue(r.stdout.startswith("error:"), f"{name}: {r.stdout}")
         self.assertFalse((plain / ".harness").exists())
+        sh("git", "init", "-q", cwd=plain)  # a repository without commits
+        r = sh(sys.executable, BIN, "review", self.contract, "--repo", plain, "--reviewer", "rev-b", "--verdict", "approve")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertFalse((plain / ".harness").exists())
+
+    def test_without_repo_the_current_folder_is_used(self):
+        r = sh(sys.executable, BIN, "scope", self.contract, "--base", "HEAD~1", cwd=self.repo)
+        self.assertEqual((r.returncode, r.stdout), (0, "in scope\n"), r.stderr)
+
     def test_subdirectory_repo_still_sees_the_whole_repository(self):
         (self.repo / "stray.txt").write_text("x")
         r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo / "src", "--base", "HEAD~1")
@@ -586,6 +606,7 @@ class Harness(unittest.TestCase):
         """A recorded rejection with a long note: the file, and its content."""
         self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "reject", "--note", "n" * 3000)
         vp = self.repo / ".harness" / "t1.verdicts.json"
+        self.assertEqual(json.loads(vp.read_text())[0]["note"], "n" * 3000)
         return vp, vp.read_bytes()
 
     def reviewers(self, vp):
