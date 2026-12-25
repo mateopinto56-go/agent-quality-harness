@@ -196,7 +196,7 @@ class Harness(unittest.TestCase):
 
     def test_gate_rejects_malformed_lanes_file(self):
         bad = [{"code": {}}, {"code": {"receipts": False}}, {"code": {"reviewers": "1", "receipts": False}},
-               {"code": {"reviewers": 0, "receipts": False}}, {}, [], {"code": 5}, {"code": {"reviewers": 1, "receipts": None}}]
+               {"code": {"reviewers": 0, "receipts": False}}, {}, [], {"code": 5}, {"code": {"reviewers": 1}}, {"code": {"reviewers": 1, "receipts": None}}]
         lanes = Path(tempfile.mkdtemp()) / "lanes.json"  # outside the repo, so it is not an out-of-scope file
         for content in bad:
             lanes.write_text(json.dumps(content))
