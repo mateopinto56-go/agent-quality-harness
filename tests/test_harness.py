@@ -21,9 +21,6 @@ class Harness(unittest.TestCase):
     def git(self, *a):
         return sh("git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a, cwd=self.repo)
 
-    def h(self, *a):
-        return sh(sys.executable, BIN, *a, self.contract, "--repo", self.repo, "--base", "HEAD~1")
-
     def cli(self, cmd, *extra):
         return sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", "HEAD~1", *extra)
 
@@ -148,12 +145,6 @@ class Harness(unittest.TestCase):
             self.assertEqual(r.returncode, 2, f"{cmd} should exit 2, got {r.returncode}")
             self.assertNotIn("Traceback", r.stderr, f"{cmd} printed a traceback")
 
-    def test_validate_rejects_non_object_contract(self):
-        bad = self.repo / "null.json"; bad.write_text("null")
-        r = sh(sys.executable, BIN, "validate", bad)
-        self.assertEqual(r.returncode, 1, f"expected exit 1, got {r.returncode}; stderr:\n{r.stderr}")
-        self.assertNotIn("Traceback", r.stderr, "validate must reject, not traceback, on a non-object contract")
-
     def test_gate_rejects_non_object_contract(self):
         bad = self.repo / "list.json"; bad.write_text("[1, 2, 3]")
         r = sh(sys.executable, BIN, "gate", bad, "--repo", self.repo, "--base", "HEAD~1")
@@ -172,10 +163,11 @@ class Harness(unittest.TestCase):
             self.assertNotIn("Traceback", r.stderr)
             for field in ("task", "lane", "executor", "allowed", "criteria"):
                 self.assertIn(field, r.stdout, f"{name} should name {field}")
-        five = self.repo / "five.json"; five.write_text("5")
-        r = sh(sys.executable, BIN, "validate", five)
-        self.assertEqual(r.returncode, 1); self.assertNotIn("Traceback", r.stderr)
-        self.assertIn("must be a JSON object", r.stdout)
+        for text in ("5", "null"):
+            bad = self.repo / "other.json"; bad.write_text(text)
+            r = sh(sys.executable, BIN, "validate", bad)
+            self.assertEqual(r.returncode, 1); self.assertNotIn("Traceback", r.stderr)
+            self.assertIn("must be a JSON object", r.stdout)
         example = Path(__file__).resolve().parent.parent / "examples" / "contract.example.json"
         self.assertEqual(sh(sys.executable, BIN, "validate", example).returncode, 0)
 
@@ -393,7 +385,7 @@ class Harness(unittest.TestCase):
     def test_unknown_base_is_an_error(self):
         for cmd in ("scope", "gate"):
             r = sh(sys.executable, BIN, cmd, self.contract, "--repo", self.repo, "--base", "no-such-ref")
-            self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertIn("unknown --base", r.stdout)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr); self.assertIn("unknown --base", r.stdout); self.assertIn("fatal:", r.stdout)
 
     def approve(self):
         c = json.loads(self.contract.read_text()); c["allowed"] = ["*"]; self.contract.write_text(json.dumps(c))
@@ -597,10 +589,6 @@ class Harness(unittest.TestCase):
         for d in ("[id]", "i", "x"):
             (self.repo / "app" / d).mkdir(parents=True); (self.repo / "app" / d / "page.tsx").write_text("x")
         self.assert_scope("HEAD~1", "app/x/page.tsx")
-
-    def test_git_error_is_shown(self):
-        r = sh(sys.executable, BIN, "scope", self.contract, "--repo", self.repo, "--base", "gone")
-        self.assertEqual(r.returncode, 2); self.assertIn("fatal:", r.stdout)
 
     def rejected(self):
         """A recorded rejection with a long note: the file, and its content."""
