@@ -206,13 +206,12 @@ def gate(repo, contract, base, lanes=None):
     """Return a list of reasons the work cannot pass. Empty list means it passes."""
     if lanes is None: lanes = DEFAULT_LANES
     else: validate_lanes(lanes)
-    problems = []
     lane = lanes.get(contract["lane"])
     if lane is None:
         return [f"unknown lane: {contract['lane']}"]
     head = git(repo, "rev-parse", "HEAD")
     state = worktree_state(repo)
-    problems += [f"out of scope: {f}" for f in audit_scope(repo, contract, base)]
+    problems = [f"out of scope: {f}" for f in audit_scope(repo, contract, base)]
     d = state_dir(repo)
     if lane["receipts"]:
         rp = d / f"{contract['task']}.receipts.json"
