@@ -12,6 +12,10 @@ A **lane** is the kind of task: `docs`, `code` or `infra` by default. Reviewer n
 
 Any new commit invalidates earlier receipts and approvals. Any change to the contract invalidates earlier approvals, also those recorded by versions that did not store the contract, but does not withdraw a rejection unless it renames the task. A new commit or an uncommitted edit does withdraw it, and then new approvals are needed.
 
+![Terminal: agent-harness gate fails with three reasons: a file out of scope, a test that was not run and no approval. The file is put back, the test runs, luis approves, and the gate passes.](docs/demo.gif)
+
+In the recording, a change by `ana` touches `deploy.yml`, which its contract does not allow. The gate passes once that file is as it was, the tests have run on that exact version and somebody else has approved it.
+
 ## Install
 
 ```sh

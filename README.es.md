@@ -12,6 +12,10 @@ Un **carril** es el tipo de tarea: `docs`, `code` o `infra` por defecto. Los nom
 
 Cualquier commit nuevo invalida los recibos y aprobaciones anteriores. Cualquier cambio en el contrato invalida las aprobaciones anteriores, también las que registraron versiones que no guardaban el contrato, pero no retira un rechazo, salvo que cambie el nombre de la tarea. Un commit nuevo o una edición sin commit sí lo retiran, y entonces hacen falta aprobaciones nuevas.
 
+![Terminal: agent-harness gate falla por tres motivos: un archivo fuera de lo permitido, una prueba sin correr y ninguna aprobación. Se deja el archivo como estaba, corre la prueba, luis aprueba y pasa.](docs/demo.gif)
+
+En la grabación, un cambio de `ana` toca `deploy.yml`, que su contrato no permite. Pasa cuando ese archivo vuelve a estar como antes, las pruebas han corrido sobre esa versión exacta y otra persona la ha aprobado.
+
 ## Instalación
 
 ```sh
