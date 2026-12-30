@@ -2,7 +2,13 @@
 
 # agent-quality-harness
 
-Una comprobación de línea de comandos para equipos que dejan que procesos automáticos cambien un repositorio de Git. Escribes un archivo JSON, el **contrato**, con los archivos que puede tocar una tarea y los comandos que tienen que salir bien. `agent-harness gate` sale con 0 solo si:
+Falla cuando un agente de programación cambia archivos que no son de su tarea, se salta las pruebas o no tiene la aprobación de otra persona.
+
+![Terminal: agent-harness gate falla por tres motivos: un archivo fuera de lo permitido, una prueba sin correr y ninguna aprobación. Se corrigen los tres y pasa.](docs/demo.gif)
+
+En la grabación, un cambio de `ana` toca `deploy.yml`, que su contrato no permite. Pasa cuando ese archivo vuelve a estar como antes, las pruebas han corrido sobre esa versión exacta y otra persona la ha aprobado.
+
+Escribes un archivo JSON, el **contrato**, con los archivos que puede tocar una tarea y los comandos que tienen que salir bien. `agent-harness gate` sale con 0 solo si:
 
 1. todo archivo cambiado desde `--base` encaja en los patrones permitidos (**auditoría de alcance**; sin `--base`, o si no hay cambios desde ella, el gate sale con 2);
 2. cada comando se ejecutó sobre esta versión exacta y salió bien (**recibos**; el carril `docs` no los pide);
@@ -11,10 +17,6 @@ Una comprobación de línea de comandos para equipos que dejan que procesos auto
 Un **carril** es el tipo de tarea: `docs`, `code` o `infra` por defecto. Los nombres de los revisores se declaran, no se verifican. Solo biblioteca estándar de Python.
 
 Cualquier commit nuevo invalida los recibos y aprobaciones anteriores. Cualquier cambio en el contrato invalida las aprobaciones anteriores, también las que registraron versiones que no guardaban el contrato, pero no retira un rechazo, salvo que cambie el nombre de la tarea. Un commit nuevo o una edición sin commit sí lo retiran, y entonces hacen falta aprobaciones nuevas.
-
-![Terminal: agent-harness gate falla por tres motivos: un archivo fuera de lo permitido, una prueba sin correr y ninguna aprobación. Se deja el archivo como estaba, corre la prueba, luis aprueba y pasa.](docs/demo.gif)
-
-En la grabación, un cambio de `ana` toca `deploy.yml`, que su contrato no permite. Pasa cuando ese archivo vuelve a estar como antes, las pruebas han corrido sobre esa versión exacta y otra persona la ha aprobado.
 
 ## Instalación
 

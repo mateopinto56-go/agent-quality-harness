@@ -2,7 +2,13 @@ English | [Español](README.es.md)
 
 # agent-quality-harness
 
-A command-line check for teams that let automated workers change a Git repository. You write a JSON file, the **contract**, with the files a task may touch and the commands that must succeed. `agent-harness gate` exits 0 only if:
+Fails when a coding agent changes files outside its task, skips the tests or has no approval from somebody else.
+
+![Terminal: agent-harness gate fails with three reasons: a file out of scope, a test that was not run and no approval. The three are fixed, and the gate passes.](docs/demo.gif)
+
+In the recording, a change by `ana` touches `deploy.yml`, which its contract does not allow. The gate passes once that file is as it was, the tests have run on that exact version and somebody else has approved it.
+
+You write a JSON file, the **contract**, with the files a task may touch and the commands that must succeed. `agent-harness gate` exits 0 only if:
 
 1. every file changed since `--base` matches the allowed patterns (**scope audit**; without `--base`, or with no changes since it, the gate exits with 2);
 2. every command was run on this exact version and succeeded (**receipts**; the `docs` lane does not ask for them);
@@ -11,10 +17,6 @@ A command-line check for teams that let automated workers change a Git repositor
 A **lane** is the kind of task: `docs`, `code` or `infra` by default. Reviewer names are declared, not verified. Python standard library only.
 
 Any new commit invalidates earlier receipts and approvals. Any change to the contract invalidates earlier approvals, also those recorded by versions that did not store the contract, but does not withdraw a rejection unless it renames the task. A new commit or an uncommitted edit does withdraw it, and then new approvals are needed.
-
-![Terminal: agent-harness gate fails with three reasons: a file out of scope, a test that was not run and no approval. The file is put back, the test runs, luis approves, and the gate passes.](docs/demo.gif)
-
-In the recording, a change by `ana` touches `deploy.yml`, which its contract does not allow. The gate passes once that file is as it was, the tests have run on that exact version and somebody else has approved it.
 
 ## Install
 
