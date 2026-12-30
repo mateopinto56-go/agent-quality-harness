@@ -520,7 +520,7 @@ class Harness(unittest.TestCase):
         sh("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "edit", cwd=module)
         self.git("update-index", "--cacheinfo", "160000," + sh("git", "rev-parse", "HEAD", cwd=module).stdout.strip() + ",sub")
         with self.subTest("index"): assert_reported()
-        self.git("commit", "-qm", "move submodule")
+        self.git("-c", "diff.ignoreSubmodules=none", "commit", "-qm", "move submodule")  # with "all", git 2.39 finds nothing to commit
         self.assertEqual(self.git("rev-parse", "HEAD:sub").stdout, sh("git", "rev-parse", "HEAD", cwd=module).stdout)
         with self.subTest("commit"): assert_reported()
 
