@@ -6,12 +6,12 @@ Fails when a coding agent changes files outside its task, skips the tests or has
 
 ![Terminal: agent-harness gate fails with three reasons: a file out of scope, a test that was not run and no approval. The three are fixed, and the gate passes.](docs/demo.gif)
 
-In the recording, a change by `ana` touches `deploy.yml`, which its contract does not allow. The gate passes once that file is as it was, the tests have run on that exact version and somebody else has approved it.
+In the recording, a change by `ana` touches `deploy.yml`, which its contract does not allow. The gate passes once that file is as it was, the tests have passed on that version and somebody else has approved it.
 
 You write a JSON file, the **contract**, with the files a task may touch and the commands that must succeed. `agent-harness gate` exits 0 only if:
 
 1. every file changed since `--base` matches the allowed patterns (**scope audit**; without `--base`, or with no changes since it, the gate exits with 2);
-2. every command was run on this exact version and succeeded (**receipts**; the `docs` lane does not ask for them);
+2. every command succeeded and the files have not changed since it finished (**receipts**; the `docs` lane does not ask for them, and an edit made while a command runs goes unnoticed);
 3. a reviewer whose name is not the worker's approved this exact version, and no reviewer's latest verdict is a rejection (**review**; the `infra` lane needs two approvals).
 
 A **lane** is the kind of task: `docs`, `code` or `infra` by default. Reviewer names are declared, not verified. Python standard library only.

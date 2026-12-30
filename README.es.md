@@ -6,12 +6,12 @@ Falla cuando un agente de programación cambia archivos que no son de su tarea, 
 
 ![Terminal: agent-harness gate falla por tres motivos: un archivo fuera de lo permitido, una prueba sin correr y ninguna aprobación. Se corrigen los tres y pasa.](docs/demo.gif)
 
-En la grabación, un cambio de `ana` toca `deploy.yml`, que su contrato no permite. Pasa cuando ese archivo vuelve a estar como antes, las pruebas han corrido sobre esa versión exacta y otra persona la ha aprobado.
+En la grabación, un cambio de `ana` toca `deploy.yml`, que su contrato no permite. Pasa cuando ese archivo vuelve a estar como antes, las pruebas han pasado con esa versión y otra persona la ha aprobado.
 
 Escribes un archivo JSON, el **contrato**, con los archivos que puede tocar una tarea y los comandos que tienen que salir bien. `agent-harness gate` sale con 0 solo si:
 
 1. todo archivo cambiado desde `--base` encaja en los patrones permitidos (**auditoría de alcance**; sin `--base`, o si no hay cambios desde ella, el gate sale con 2);
-2. cada comando se ejecutó sobre esta versión exacta y salió bien (**recibos**; el carril `docs` no los pide);
+2. cada comando salió bien y los archivos no han cambiado desde que terminó (**recibos**; el carril `docs` no los pide, y no se nota una edición hecha mientras el comando corre);
 3. un revisor con un nombre distinto al del proceso aprobó esta versión exacta y el último voto de ningún revisor es un rechazo (**revisión**; el carril `infra` pide dos aprobaciones).
 
 Un **carril** es el tipo de tarea: `docs`, `code` o `infra` por defecto. Los nombres de los revisores se declaran, no se verifican. Solo biblioteca estándar de Python.
