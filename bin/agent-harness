@@ -47,6 +47,8 @@ def main():
     if a.cmd == "review":
         core.add_verdict(a.repo, c, a.reviewer, a.verdict, a.note); print("recorded"); return 0
     lanes = core.load_json(a.lanes) if a.lanes else None
+    if a.lanes:
+        core.validate_lanes(lanes)  # a file that only says null is not the same as no file: it must not bring back the default lanes
     problems = core.gate(a.repo, c, a.base, lanes)
     print("\n".join(problems) if problems else "gate passed")
     return 1 if problems else 0
