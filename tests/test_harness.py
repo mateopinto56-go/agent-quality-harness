@@ -70,6 +70,7 @@ class Harness(unittest.TestCase):
         (self.repo / "src" / "a.py").write_text("x = 99\n")  # edited, not committed
         r = self.cli("gate")
         self.assertEqual(r.returncode, 1); self.assertIn("stale receipt", r.stdout)
+        self.assertIn("needs 1 independent approval(s) at this version, has 0", r.stdout)  # the review too
 
     def test_edit_to_untracked_file_with_unusual_name_invalidates_approval(self):
         # git quotes the first four in its line output; the rest break on strip(), splitlines() or newline translation
@@ -94,7 +95,7 @@ class Harness(unittest.TestCase):
 
     def test_gate_needs_receipt_and_review(self):
         r = self.cli("gate"); self.assertEqual(r.returncode, 1); self.assertIn("no receipt: true", r.stdout)
-        self.assertEqual(self.cli("receipt").returncode, 0)
+        r = self.cli("receipt"); self.assertEqual((r.returncode, r.stdout), (0, "PASS true\n"))
         self.assertEqual(self.cli("gate").returncode, 1)  # still no reviewer
         self.assertEqual(self.cli("review", "--reviewer", "rev-b", "--verdict", "approve").returncode, 0)
         self.assertEqual(self.cli("gate").returncode, 0)
@@ -107,6 +108,7 @@ class Harness(unittest.TestCase):
         (self.repo / "src" / "a.py").write_text("x = 3\n"); self.git("commit", "-qam", "more")
         r = self.cli("gate")
         self.assertEqual(r.returncode, 1); self.assertIn("stale receipt", r.stdout)
+        self.assertIn("needs 1 independent approval(s) at this version, has 0", r.stdout)  # the review too
 
     def test_reject_blocks(self):
         self.cli("receipt"); self.cli("review", "--reviewer", "rev-b", "--verdict", "reject")
@@ -209,6 +211,12 @@ class Harness(unittest.TestCase):
         self.assertEqual(self.cli("gate", "--lanes", example).returncode, 0)
         lanes.write_text(json.dumps({"code": {"reviewers": 2, "receipts": True}}))  # stricter than the default lanes
         r = self.cli("gate", "--lanes", lanes); self.assertEqual(r.returncode, 1); self.assertIn("needs 2", r.stdout)
+
+    def test_each_lane_asks_for_its_own_receipts_and_reviewers(self):
+        for lane, missing in (("docs", "needs 1"), ("code", "no receipt: true\nneeds 1"), ("infra", "no receipt: true\nneeds 2")):
+            with self.subTest(lane=lane):
+                c = json.loads(self.contract.read_text()); c["lane"] = lane; self.contract.write_text(json.dumps(c))
+                self.assertEqual(self.cli("gate").stdout, missing + " independent approval(s) at this version, has 0\n")
 
     def test_an_unknown_lane_does_not_pass(self):
         c = json.loads(self.contract.read_text()); c["lane"] = "cdoe"; self.contract.write_text(json.dumps(c))
